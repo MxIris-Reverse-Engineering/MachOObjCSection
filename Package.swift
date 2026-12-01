@@ -177,8 +177,14 @@ let package = Package(
                 // the release that took that layer in. 3.0.0 takes the
                 // Objective-C symbol-name rules out of `MachOSymbols`: this
                 // package defines `SymbolLanguage.objectiveC` and registers it
-                // (proposal split-symbol-language), so 3.0.0 is the floor now.
-                "3.0.0"..<"4.0.0"
+                // (proposal split-symbol-language), so 3.0.0 was the floor
+                // from then. 3.4.0 tells a recognition session where each
+                // function ends and reads a built reference-slot address as
+                // the slot; the selector references `ObjCCodeReferences`
+                // records depend on it, and against 3.3.0 they silently go
+                // missing (MachOSwiftSection's proposal
+                // cross-reference-recall-gaps), so 3.4.0 is the floor now.
+                "3.4.0"..<"4.0.0"
             )
         ),
         .package(

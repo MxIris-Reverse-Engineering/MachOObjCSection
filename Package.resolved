@@ -1,5 +1,5 @@
 {
-  "originHash" : "a2a04ef24c89403730d0ffe65db5803c60a270735203d7daab6c8e93e9ddc2e3",
+  "originHash" : "dcb6e4069f2c3b3d93be0b9e844dd723afbc751956d6acd62fcd397290135484",
   "pins" : [
     {
       "identity" : "associatedobject",
@@ -33,8 +33,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/MxIris-Reverse-Engineering/MachOKitExtensions",
       "state" : {
-        "revision" : "541972d14aebba7671007ae0658b3bf2575ff05c",
-        "version" : "3.3.0"
+        "revision" : "5282f821b5a13712dfcbfc5b6f62a2fe22b123a1",
+        "version" : "3.4.0"
       }
     },
     {
