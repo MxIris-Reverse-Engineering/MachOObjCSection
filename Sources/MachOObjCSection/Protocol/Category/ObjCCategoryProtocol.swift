@@ -336,7 +336,7 @@ extension ObjCCategoryProtocol {
             targetMachO = machO
         }
 
-        let layout: ObjCClass.Layout = fileHandle.read(offset: fileOffset)
+        guard let layout: ObjCClass.Layout = fileHandle.read(offset: fileOffset) else { return nil }
         let cls: ObjCClass = .init(
             layout: layout,
             offset: numericCast(resolved.offset)
@@ -363,7 +363,7 @@ extension ObjCCategoryProtocol {
             targetMachO = machO
         }
 
-        let layout: ObjCStubClass.Layout = fileHandle.read(offset: fileOffset)
+        guard let layout: ObjCStubClass.Layout = fileHandle.read(offset: fileOffset) else { return nil }
         let cls: ObjCStubClass = .init(
             layout: layout,
             offset: numericCast(resolved.offset)
@@ -408,7 +408,7 @@ extension ObjCCategoryProtocol {
             return nil
         }
 
-        let header: ObjCMethodList.Header = fileHandle.read(offset: fileOffset)
+        guard let header: ObjCMethodList.Header = fileHandle.read(offset: fileOffset) else { return nil }
         let list = ObjCMethodList(
             offset: numericCast(resolved.offset),
             header: header,
@@ -435,7 +435,7 @@ extension ObjCCategoryProtocol {
             return nil
         }
 
-        let header: ObjCPropertyList.Header = fileHandle.read(offset: fileOffset)
+        guard let header: ObjCPropertyList.Header = fileHandle.read(offset: fileOffset) else { return nil }
         let list = ObjCPropertyList(
             offset: numericCast(resolved.offset),
             header: header,
@@ -462,7 +462,7 @@ extension ObjCCategoryProtocol {
             return nil
         }
 
-        let header: ObjCProtocolList.Header = fileHandle.read(offset: fileOffset)
+        guard let header: ObjCProtocolList.Header = fileHandle.read(offset: fileOffset) else { return nil }
         let list = ObjCProtocolList(
             offset: numericCast(resolved.offset),
             header: header

@@ -52,10 +52,11 @@ extension ObjCIvarProtocol {
             return nil
         }
 
-        return try! fileHandle.readData(
+        // Zero-fill (`__bss`) has no bytes in the file to read the offset from.
+        return fileHandle.readDataInFile(
             offset: numericCast(fileOffset),
             length: MemoryLayout<UInt32>.size
-        ).withUnsafeBytes {
+        )?.withUnsafeBytes {
             $0.load(as: UInt32.self)
         }
     }

@@ -74,8 +74,10 @@ extension MachOImage.ObjCMethodLists {
                 offset: tableStartOffset + nextOffset,
                 is64Bit: is64Bit
             )
+            // A list whose entry size does not fit its kind is damage: where
+            // the next list starts cannot be told, so the walk ends here.
             guard list.isValidEntrySize(is64Bit: is64Bit) else {
-                preconditionFailure()
+                return nil
             }
 
             defer {

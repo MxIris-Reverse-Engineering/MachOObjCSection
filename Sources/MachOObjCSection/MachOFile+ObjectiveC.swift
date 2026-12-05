@@ -64,11 +64,17 @@ extension MachOFile.ObjectiveC {
             __objc_methlist.offset
         }
 
+        // A section that claims more bytes than the file holds reads as no
+        // method lists.
+        guard let data = machO.fileHandle.readDataInFile(
+            offset: numericCast(__objc_methlist.offset + machO.headerStartOffset),
+            length: __objc_methlist.size
+        ) else {
+            return nil
+        }
+
         return .init(
-            data: try! machO.fileHandle.readData(
-                offset: numericCast(__objc_methlist.offset + machO.headerStartOffset),
-                length: __objc_methlist.size
-            ),
+            data: data,
             offset: offset,
             align: __objc_methlist.align,
             is64Bit: machO.is64Bit
@@ -277,10 +283,9 @@ extension MachOFile.ObjectiveC {
         guard let fileSlice = machO._fileSliceForSection(section: section) else {
             return nil
         }
-        let data = try! fileSlice.readData(
-            offset: 0,
-            length: section.size
-        )
+        guard let data = fileSlice.readDataInFile(offset: 0, length: section.size) else {
+            return nil
+        }
 
         let offset: UInt64 = if let cache = machO.cache {
             numericCast(section.address) - cache.mainCacheHeader.sharedRegionStart
@@ -310,9 +315,7 @@ extension MachOFile.ObjectiveC {
                     return nil
                 }
 
-                let layout: Categgory.Layout = fileHandle.read(
-                    offset: fileOffset
-                )
+                guard let layout: Categgory.Layout = fileHandle.read(offset: fileOffset) else { return nil }
                 return .init(
                     layout: layout,
                     offset: numericCast(resolved.offset),
@@ -363,9 +366,7 @@ extension MachOFile.ObjectiveC {
                     return nil
                 }
 
-                let layout: Class.Layout = fileHandle.read(
-                    offset: fileOffset
-                )
+                guard let layout: Class.Layout = fileHandle.read(offset: fileOffset) else { return nil }
                 return .init(
                     layout: layout,
                     offset: numericCast(resolved.offset)
@@ -382,10 +383,9 @@ extension MachOFile.ObjectiveC {
         guard let fileSlice = machO._fileSliceForSection(section: section) else {
             return nil
         }
-        let data = try! fileSlice.readData(
-            offset: 0,
-            length: section.size
-        )
+        guard let data = fileSlice.readDataInFile(offset: 0, length: section.size) else {
+            return nil
+        }
 
         let offset: UInt64 = if let cache = machO.cache {
             numericCast(section.address) - cache.mainCacheHeader.sharedRegionStart
@@ -415,9 +415,7 @@ extension MachOFile.ObjectiveC {
                     return nil
                 }
 
-                let layout: Protocol.Layout = fileHandle.read(
-                    offset: fileOffset
-                )
+                guard let layout: Protocol.Layout = fileHandle.read(offset: fileOffset) else { return nil }
                 return .init(
                     layout: layout,
                     offset: numericCast(resolved.offset)

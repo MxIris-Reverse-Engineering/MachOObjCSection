@@ -86,10 +86,7 @@ extension ObjCProtocolList32 {
                     targetMachO = machO
                 }
 
-                let layout: ObjCProtocol32.Layout = fileHandle.read(
-                    offset: numericCast(fileOffset),
-                    swapHandler: { _ in }
-                )
+                guard let layout: ObjCProtocol32.Layout = fileHandle.read(offset: numericCast(fileOffset), swapHandler: { _ in }) else { return nil }
                 let `protocol`: ObjCProtocol = .init(
                     layout: layout,
                     offset: numericCast(resolved.offset)

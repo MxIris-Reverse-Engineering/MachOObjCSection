@@ -179,7 +179,7 @@ extension ObjCClass64 {
             return nil
         }
 
-        let layout: ClassROData.Layout = fileHandle.read(offset: fileOffset)
+        guard let layout: ClassROData.Layout = fileHandle.read(offset: fileOffset) else { return nil }
         let classData = ClassROData(
             layout: layout,
             offset: offset

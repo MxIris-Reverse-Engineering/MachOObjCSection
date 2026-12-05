@@ -649,6 +649,12 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
 
         var resultInfos: [ObjCClassInfo] = [currentInfo]
 
+        // A damaged binary can point a superclass back into the chain. The
+        // walk stops at the first class it has seen, and at one whose name it
+        // cannot read — a class it can neither render nor tell apart from one
+        // it has seen.
+        var visitedClassNames: Set<String> = [className]
+
         var machOAndSuperclass: (MachO.ResolvedSource, Class)? = machO.objcSuperClass(of: cls)
 
         while let currentMachOAndSuperclass = machOAndSuperclass {
@@ -657,7 +663,8 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
 
             machOAndSuperclass = currentMachO.objcSuperClass(of: currentSuperclass)
 
-            guard let superClassName = currentMachO.objcClassName(of: currentSuperclass) else { continue }
+            guard let superClassName = currentMachO.objcClassName(of: currentSuperclass),
+                  visitedClassNames.insert(superClassName).inserted else { break }
 
             var superclassInfo: ObjCClassInfo?
             if let cacheInfo = cache[superClassName] {

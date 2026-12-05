@@ -230,7 +230,7 @@ extension ObjCProtocolProtocol {
             return nil
         }
 
-        let header: ObjCProtocolList.Header = fileHandle.read(offset: fileOffset)
+        guard let header: ObjCProtocolList.Header = fileHandle.read(offset: fileOffset) else { return nil }
         let list = ObjCProtocolList(
             offset: numericCast(resolved.offset),
             header: header
@@ -286,14 +286,10 @@ extension ObjCProtocolProtocol {
         // through its rebase like the field that led here.
         let elementValue: UInt64
         if machO.is64Bit {
-            let element: UInt64 = try! fileHandle.read(
-                offset: numericCast(fileOffset)
-            )
+            guard let element: UInt64 = fileHandle.read(offset: numericCast(fileOffset)) else { return nil }
             elementValue = element
         } else {
-            let element: UInt32 = try! fileHandle.read(
-                offset: numericCast(fileOffset)
-            )
+            guard let element: UInt32 = fileHandle.read(offset: numericCast(fileOffset)) else { return nil }
             elementValue = numericCast(element)
         }
         guard elementValue != 0,
@@ -356,7 +352,7 @@ extension ObjCProtocolProtocol {
             return nil
         }
 
-        let header: ObjCMethodList.Header = fileHandle.read(offset: fileOffset)
+        guard let header: ObjCMethodList.Header = fileHandle.read(offset: fileOffset) else { return nil }
         let list = ObjCMethodList(
             offset: numericCast(resolved.offset),
             header: header,
@@ -382,7 +378,7 @@ extension ObjCProtocolProtocol {
             return nil
         }
 
-        let header: ObjCPropertyList.Header = fileHandle.read(offset: fileOffset)
+        guard let header: ObjCPropertyList.Header = fileHandle.read(offset: fileOffset) else { return nil }
         let list = ObjCPropertyList(
             offset: numericCast(resolved.offset),
             header: header,

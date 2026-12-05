@@ -111,7 +111,7 @@ extension ObjCClassRODataProtocol {
             return nil
         }
 
-        let header: ObjCMethodList.Header = fileHandle.read(offset: fileOffset)
+        guard let header: ObjCMethodList.Header = fileHandle.read(offset: fileOffset) else { return nil }
         let list = ObjCMethodList(
             offset: numericCast(resolved.offset),
             header: header,
@@ -135,7 +135,7 @@ extension ObjCClassRODataProtocol {
             return nil
         }
 
-        let header: ObjCPropertyList.Header = fileHandle.read(offset: fileOffset)
+        guard let header: ObjCPropertyList.Header = fileHandle.read(offset: fileOffset) else { return nil }
         let list = ObjCPropertyList(
             offset: numericCast(resolved.offset),
             header: header,
@@ -158,7 +158,7 @@ extension ObjCClassRODataProtocol {
             return nil
         }
 
-        let header: ObjCIvarList.Header = fileHandle.read(offset: fileOffset)
+        guard let header: ObjCIvarList.Header = fileHandle.read(offset: fileOffset) else { return nil }
         let list = ObjCIvarList(
             header: header,
             offset: numericCast(resolved.offset)
@@ -182,7 +182,7 @@ extension ObjCClassRODataProtocol {
             return nil
         }
 
-        let header: ObjCProtocolList.Header = fileHandle.read(offset: fileOffset)
+        guard let header: ObjCProtocolList.Header = fileHandle.read(offset: fileOffset) else { return nil }
         let list = ObjCProtocolList(
             offset: numericCast(resolved.offset),
             header: header
@@ -318,7 +318,7 @@ extension ObjCClassRODataProtocol {
             return nil
         }
 
-        let header: ObjCMethodRelativeListList.Header = fileHandle.read(offset: fileOffset)
+        guard let header: ObjCMethodRelativeListList.Header = fileHandle.read(offset: fileOffset) else { return nil }
         let lists = ObjCMethodRelativeListList(
             offset: numericCast(resolved.offset),
             header: header
@@ -340,7 +340,7 @@ extension ObjCClassRODataProtocol {
             return nil
         }
 
-        let header: ObjCPropertyRelativeListList.Header = fileHandle.read(offset: fileOffset)
+        guard let header: ObjCPropertyRelativeListList.Header = fileHandle.read(offset: fileOffset) else { return nil }
         let lists = ObjCPropertyRelativeListList(
             offset: numericCast(resolved.offset),
             header: header
@@ -362,7 +362,7 @@ extension ObjCClassRODataProtocol {
             return nil
         }
 
-        let header: ObjCProtocolRelativeListList.Header = fileHandle.read(offset: fileOffset)
+        guard let header: ObjCProtocolRelativeListList.Header = fileHandle.read(offset: fileOffset) else { return nil }
         let lists = ObjCProtocolRelativeListList(
             offset: numericCast(resolved.offset),
             header: header

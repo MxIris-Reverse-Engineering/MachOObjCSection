@@ -16,25 +16,27 @@ internal import FileIO
 @_implementationOnly import FileIO
 #endif
 
+// Every read here answers with nothing — an empty sequence, `nil` — where the
+// bytes asked for lie outside the file. The offsets come out of the binary
+// being read, and a damaged one (a list count, a section size, a segment that
+// claims more than the file holds) must read as less than an intact one, not
+// stop the process: one damaged file in a batch would end the run for every
+// other.
+
 extension _FileIOProtocol {
     func readDataSequence<Element>(
         offset: UInt64,
         numberOfElements: Int,
         swapHandler: ((inout Data) -> Void)? = nil
-    ) /*throws*/ -> DataSequence<Element> where Element: LayoutWrapper {
-        let size = Element.layoutSize * numberOfElements
-        var data = try! readData(
-            offset: numericCast(offset),
-            length: size
-        )
+    ) -> DataSequence<Element> where Element: LayoutWrapper {
         precondition(
             Element.layoutSize == MemoryLayout<Element>.size,
             "Invalid Layout Size"
         )
-        precondition(
-            data.count >= size,
-            "Invalid Data Size"
-        )
+        let size = Element.layoutSize * numberOfElements
+        guard var data = readDataInFile(offset: offset, length: size) else {
+            return .init(data: Data(), numberOfElements: 0)
+        }
         if let swapHandler { swapHandler(&data) }
         return .init(
             data: data,
@@ -47,16 +49,11 @@ extension _FileIOProtocol {
         offset: UInt64,
         numberOfElements: Int,
         swapHandler: ((inout Data) -> Void)? = nil
-    ) /*throws*/ -> DataSequence<Element> {
+    ) -> DataSequence<Element> {
         let size = MemoryLayout<Element>.size * numberOfElements
-        var data = try! readData(
-            offset: numericCast(offset),
-            length: size
-        )
-        precondition(
-            data.count >= size,
-            "Invalid Data Size"
-        )
+        guard var data = readDataInFile(offset: offset, length: size) else {
+            return .init(data: Data(), numberOfElements: 0)
+        }
         if let swapHandler { swapHandler(&data) }
         return .init(
             data: data,
@@ -64,33 +61,26 @@ extension _FileIOProtocol {
         )
     }
 
-
     func readDataSequence<Element>(
         offset: UInt64,
         entrySize: Int,
         numberOfElements: Int,
         swapHandler: ((inout Data) -> Void)? = nil
     ) -> DataSequence<Element> where Element: LayoutWrapper {
-        let size = entrySize * numberOfElements
-        var data = try! readData(
-            offset: numericCast(offset),
-            length: size
-        )
         precondition(
             Element.layoutSize == MemoryLayout<Element>.size,
             "Invalid Layout Size"
         )
-        precondition(
-            data.count >= size,
-            "Invalid Data Size"
-        )
+        let size = entrySize * numberOfElements
+        guard var data = readDataInFile(offset: offset, length: size) else {
+            return .init(data: Data(), entrySize: entrySize)
+        }
         if let swapHandler { swapHandler(&data) }
         return .init(
             data: data,
             entrySize: entrySize
         )
     }
-
 
     @_disfavoredOverload
     func readDataSequence<Element>(
@@ -100,20 +90,27 @@ extension _FileIOProtocol {
         swapHandler: ((inout Data) -> Void)? = nil
     ) -> DataSequence<Element> {
         let size = entrySize * numberOfElements
-        var data = try! readData(
-            offset: numericCast(offset),
-            length: size
-        )
-        precondition(
-            data.count >= size,
-            "Invalid Data Size"
-        )
+        guard var data = readDataInFile(offset: offset, length: size) else {
+            return .init(data: Data(), entrySize: entrySize)
+        }
         if let swapHandler { swapHandler(&data) }
         return .init(
             data: data,
             entrySize: entrySize
         )
     }
+
+    /// The `length` bytes at `offset`, or `nil` when the file does not hold
+    /// all of them. A length that overflows — an entry count read out of a
+    /// damaged list — is never held.
+    func readDataInFile(offset: UInt64, length: Int) -> Data? {
+        guard length >= 0,
+              let data = try? readData(offset: numericCast(offset), length: length),
+              data.count == length else {
+            return nil
+        }
+        return data
+    }
 }
 
 extension _FileIOProtocol {
@@ -125,35 +122,14 @@ extension _FileIOProtocol {
             Element.layoutSize == MemoryLayout<Element>.size,
             "Invalid Layout Size"
         )
-        return try! read(offset: numericCast(offset), as: Element.self)
+        return try? read(offset: numericCast(offset), as: Element.self)
     }
 
     @inline(__always)
     func read<Element>(
         offset: UInt64
     ) -> Optional<Element> {
-        try! read(offset: numericCast(offset), as: Element.self)
-    }
-
-
-    @_disfavoredOverload
-    @inline(__always)
-    func read<Element>(
-        offset: UInt64
-    ) -> Element where Element: LayoutWrapper {
-        precondition(
-            Element.layoutSize == MemoryLayout<Element>.size,
-            "Invalid Layout Size"
-        )
-        return try! read(offset: numericCast(offset), as: Element.self)
-    }
-
-    @_disfavoredOverload
-    @inline(__always)
-    func read<Element>(
-        offset: UInt64
-    ) -> Element {
-        try! read(offset: numericCast(offset), as: Element.self)
+        try? read(offset: numericCast(offset), as: Element.self)
     }
 }
 
@@ -162,18 +138,13 @@ extension _FileIOProtocol {
         offset: UInt64,
         swapHandler: ((inout Data) -> Void)?
     ) -> Optional<Element> where Element: LayoutWrapper {
-        var data = try! readData(
-            offset: numericCast(offset),
-            length: Element.layoutSize
-        )
         precondition(
             Element.layoutSize == MemoryLayout<Element>.size,
             "Invalid Layout Size"
         )
-        precondition(
-            data.count >= Element.layoutSize,
-            "Invalid Data Size"
-        )
+        guard var data = readDataInFile(offset: offset, length: Element.layoutSize) else {
+            return nil
+        }
         if let swapHandler { swapHandler(&data) }
         return data.withUnsafeBytes {
             $0.load(as: Element.self)
@@ -184,56 +155,9 @@ extension _FileIOProtocol {
         offset: UInt64,
         swapHandler: ((inout Data) -> Void)?
     ) -> Optional<Element> {
-        var data = try! readData(
-            offset: numericCast(offset),
-            length: MemoryLayout<Element>.size
-        )
-        precondition(
-            data.count >= MemoryLayout<Element>.size,
-            "Invalid Data Size"
-        )
-        if let swapHandler { swapHandler(&data) }
-        return data.withUnsafeBytes {
-            $0.load(as: Element.self)
+        guard var data = readDataInFile(offset: offset, length: MemoryLayout<Element>.size) else {
+            return nil
         }
-    }
-
-    @_disfavoredOverload
-    func read<Element>(
-        offset: UInt64,
-        swapHandler: ((inout Data) -> Void)?
-    ) -> Element where Element: LayoutWrapper {
-        var data = try! readData(
-            offset: numericCast(offset),
-            length: Element.layoutSize
-        )
-        precondition(
-            Element.layoutSize == MemoryLayout<Element>.size,
-            "Invalid Layout Size"
-        )
-        precondition(
-            data.count >= Element.layoutSize,
-            "Invalid Data Size"
-        )
-        if let swapHandler { swapHandler(&data) }
-        return data.withUnsafeBytes {
-            $0.load(as: Element.self)
-        }
-    }
-
-    @_disfavoredOverload
-    func read<Element>(
-        offset: UInt64,
-        swapHandler: ((inout Data) -> Void)?
-    ) -> Element {
-        var data = try! readData(
-            offset: numericCast(offset),
-            length: MemoryLayout<Element>.size
-        )
-        precondition(
-            data.count >= MemoryLayout<Element>.size,
-            "Invalid Data Size"
-        )
         if let swapHandler { swapHandler(&data) }
         return data.withUnsafeBytes {
             $0.load(as: Element.self)
@@ -248,10 +172,9 @@ extension _FileIOProtocol {
         offset: UInt64,
         size: Int
     ) -> String? {
-        let data = try! readData(
-            offset: numericCast(offset),
-            length: size
-        )
+        guard let data = readDataInFile(offset: offset, length: size) else {
+            return nil
+        }
         return String(cString: data)
     }
 
@@ -279,15 +202,19 @@ extension _FileIOProtocol {
 }
 
 extension MemoryMappedFile {
+    /// The C string at `offset`, or `nil` when `offset` lies outside the
+    /// file or no terminator follows it before the file ends: what lies past
+    /// the end is no part of the file, and may not be mapped at all.
     @inline(__always)
     func readString(
         offset: UInt64
     ) -> String? {
-        String(
-            cString: ptr
-                .advanced(by: numericCast(offset))
-                .assumingMemoryBound(to: CChar.self)
-        )
+        guard offset < UInt64(size) else { return nil }
+        let start = UnsafeRawPointer(ptr.advanced(by: Int(offset)))
+        let remainingSize = size - Int(offset)
+        guard let terminator = memchr(start, 0, remainingSize) else { return nil }
+        let length = UnsafeRawPointer(terminator) - start
+        return String(decoding: UnsafeRawBufferPointer(start: start, count: length), as: UTF8.self)
     }
 
     @inline(__always)
