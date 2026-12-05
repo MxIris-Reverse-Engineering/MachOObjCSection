@@ -92,6 +92,24 @@ struct CacheImageAddressTable<Image> {
         self.rangeImages = rangeImageOrders.map { orderedImages[$0] }
     }
 
+    private init(rangeStarts: [UInt64], rangeEnds: [UInt64], rangeImages: [Image]) {
+        self.rangeStarts = rangeStarts
+        self.rangeEnds = rangeEnds
+        self.rangeImages = rangeImages
+    }
+
+    /// The same ranges, each naming what `transform` makes of its image: a
+    /// table built from images can keep less than the images themselves.
+    func mapImages<TransformedImage>(
+        _ transform: (Image) -> TransformedImage
+    ) -> CacheImageAddressTable<TransformedImage> {
+        CacheImageAddressTable<TransformedImage>(
+            rangeStarts: rangeStarts,
+            rangeEnds: rangeEnds,
+            rangeImages: rangeImages.map(transform)
+        )
+    }
+
     /// The image the walk answers for `address`, or `nil` when no image's
     /// segment contains it.
     func image(containing address: UInt64) -> Image? {

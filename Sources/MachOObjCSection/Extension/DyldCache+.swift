@@ -129,21 +129,21 @@ extension DyldCache {
     /// whole header info list, searches it and opens sub-cache files.
     func _machO(at index: Int) -> LocatedValue<MachOFile>? {
         let lookup = DyldCacheImageLookup.lookup(for: self)
-        return lookup.locatedImage(atHeaderIndex: index) {
+        return lookup.locatedImage(atHeaderIndex: index, askedBy: self) {
             locateMachO(at: index, in: lookup.objcHeaderInfos(of: self))
         }
     }
 
     private func locateMachO(at index: Int, in objcHeaderInfos: DyldCacheImageLookup.ObjCHeaderInfos) -> LocatedValue<MachOFile>? {
-        if let located = objcHeaderInfos.headerOptimizationRO64,
-           located.value.contains(index: index) {
+        if let headerOptimization = objcHeaderInfos.headerOptimizationRO64,
+           headerOptimization.contains(index: index) {
             guard let header = objcHeaderInfos.headerInfos64ByIndex[index] else {
                 return nil
             }
             return locateValueSkippingUnreadableSubCaches { header.machO(in: $0) }
         }
-        if let located = objcHeaderInfos.headerOptimizationRO32,
-           located.value.contains(index: index) {
+        if let headerOptimization = objcHeaderInfos.headerOptimizationRO32,
+           headerOptimization.contains(index: index) {
             guard let header = objcHeaderInfos.headerInfos32ByIndex[index] else {
                 return nil
             }

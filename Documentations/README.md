@@ -60,6 +60,7 @@ MachOObjCSection 的内部文档。新增或重命名任何文档都必须同步
 | [交叉引用的 ObjC 层](Internal/ObjCCodeReferences.md) | MachOSwiftSection 提案 move-cross-reference-layers 的配套。`ObjCCodeReferences` 是什么、为什么单独一个 target、接口只开 `Internals` SPI 给 MachOSwiftSection、两条源码规则；怎么工作见 MachOSwiftSection 的模块文档 |
 | [`swiftClassFlags` 留在类布局里](Internal/SwiftClassFlagsInClassLayout.md) | 合并上游 0.10.0 时定下的兼容处理，没有提案。上游 0.9.0 的 `fa97301` 把 `swiftClassFlags` 移出 `ObjCClass64/32.Layout`，改由 `swiftClassFlags(in:)` 另读；本 fork 留着这个字段，因为 MachOSwiftSection 在比较它。内容包括：上游为什么删、本 fork 为什么不跟、多读 4 字节的代价、`swiftClassFlags(in:)` 为什么改成直接取字段，以及什么时候可以跟上游删 |
 | [`SymbolLanguage.objectiveC` 在这里定义、加载时注册](Internal/ObjectiveCSymbolLanguage.md) | MachOKitExtensions 提案 0004 split-symbol-language 的配套。ObjC 符号名的判断规则从 MachOKitExtensions 搬来，`MachOObjCSectionC` 的 constructor 在镜像加载时向它的注册表登记 `.objectiveC`；为什么用 `@_cdecl`、怎么单独跑测试 |
+| [dyld cache 镜像查找表只存值](Internal/DyldCacheImageLookupLifetime.md) | 一次 bug 修复的记录，没有提案，来自 2026-12-05 的代码体检。按地址、按 ObjC header 序号查镜像的表挂在 cache 文件句柄上，原来存的 `MachOFile` 反过来持有句柄，读过的 cache 永不释放。内容包括：表里只存镜像路径与偏移、命中时现造 `MachOFile`，镜像在别的子 cache 文件里时怎么打开才不成环，测试怎么证明 cache 被释放，以及改动前后的耗时对比 |
 
 ## 发版
 
