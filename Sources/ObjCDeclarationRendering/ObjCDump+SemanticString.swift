@@ -311,7 +311,10 @@ extension ObjCIvarInfo {
             ObjCField(type: .int, name: name, bitWidth: width)
                 .semanticString(fallbackName: name, context: context)
         } else {
-            if [.char, .uchar].contains(type) {
+            // `c` is how `BOOL` encodes where it is a `signed char`, so it
+            // prints as `BOOL`, as class-dump prints it. `C` is `unsigned
+            // char`, which `BOOL` never is, and prints as what it is below.
+            if type == .char {
                 Keyword("BOOL")
                 Space()
                 Variable(name)
@@ -754,29 +757,22 @@ extension ObjCType {
                         ">"
                     }
                 } else {
-                    // eg. NSObject<NSCopying, NSCoding, ...>
-                    if let protocolPrefixIndex = name.firstIndex(of: "<"), let protocolSuffixIndex = name.lastIndex(of: ">") {
+                    // eg. NSObject<NSCopying, NSCoding, ...>, encoded
+                    // `NSObject<NSCopying><NSCoding>`. A name read out of a
+                    // damaged binary can hold a `>` before its first `<`: it
+                    // is no protocol list then, and prints as the name it is.
+                    if let protocolPrefixIndex = name.firstIndex(of: "<"),
+                       let protocolSuffixIndex = name.lastIndex(of: ">"),
+                       protocolPrefixIndex < protocolSuffixIndex {
                         let protocolStartIndex = name.index(after: protocolPrefixIndex)
-                        let protocols = name[protocolStartIndex..<protocolSuffixIndex]
-                        let components = protocols.components(separatedBy: "><")
+                        // Between the first `<` and the last `>`, so the
+                        // protocols are what the inner `><` separate.
+                        let protocols = name[protocolStartIndex..<protocolSuffixIndex].components(separatedBy: "><")
                         TypeName(kind: .class, String(name[name.startIndex..<protocolPrefixIndex]))
-                        if components.count > 1 {
-                            Joined(separator: ", ", prefix: "<", suffix: ">") {
-                                for (offset, component) in components.offsetEnumerated() {
-                                    if offset.isStart {
-                                        TypeName(kind: .protocol, String(component.dropFirst(1)))
-                                    } else if offset.isEnd {
-                                        TypeName(kind: .protocol, String(component.dropLast(1)))
-                                    } else {
-                                        TypeName(kind: .protocol, String(component))
-                                    }
-                                }
+                        Joined(separator: ", ", prefix: "<", suffix: ">") {
+                            for protocolName in protocols {
+                                TypeName(kind: .protocol, protocolName)
                             }
-                        } else {
-                            // eg. NSObject<NSCopying>
-                            "<"
-                            TypeName(kind: .protocol, String(protocols))
-                            ">"
                         }
                         Space()
                         "*"
