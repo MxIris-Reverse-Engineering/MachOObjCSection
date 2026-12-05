@@ -57,6 +57,25 @@ objc-section              命令行
 > 内部的 `resolveRebase(_:)`，进程内模式用的是同一文件里 `private` 的 `data(in:)`（类被 runtime realize 之后
 > 要经 RW data 找 RO data）。所以 `ObjCClassProtocol.ivarOffsetVariableOffsets(in:)` 同样追加在
 > `Support/ObjCDump.swift` 末尾，从 `// MARK: - Ivar Offset Variables` 起；上游代码仍一行未改。
+>
+> **2026-12-05 补记**：2026-12-05 的代码体检发现这份清单早已不全，「唯一的例外」只在当时成立。本 fork 在
+> 核心 target 里另有下面这些，现一并登记。判断核心 target 里的一处代码是不是 fork 的，以这里和下面列的记录为准；
+> 以后再有例外，同批次补进来。
+>
+> - **fork 新增的文件**：
+>   - `Protocol/MachOObjCSectionRepresentable.swift`（2026-04-24）。[提案 0002](../Evolutions/0002-objc-machofile-genericization-and-cli.md)
+>     的「替代方案考量」说它是上游文件，那是误记；提案作为决策记录不改，订正记在这里。
+>   - `Support/MemoryProbe.swift`（2026-06-07）：进程内读类之前探测指针是否可读，调用方是核心 target 自己的读取代码。
+>   - `Util/CacheImageAddressTable.swift`、`Util/DyldCacheImageLookup.swift`、`Util/OwnerAttachedValues.swift`（2026-11-06）：
+>     dyld cache 按地址、按 ObjC header 序号找镜像的表。它们替换的是核心 target 自己的 `machO(containing:)` 与
+>     `_machO(at:)` 的实现，只能放在这里；生命周期的规则见 [dyld cache 镜像查找表只存值](DyldCacheImageLookupLifetime.md)。
+>   - `Support/SymbolLanguage+ObjectiveC.swift`（2026-11-19）：要随核心 target 的镜像加载时注册，见
+>     [ObjectiveCSymbolLanguage.md](ObjectiveCSymbolLanguage.md)。
+> - **改了上游代码的 bug 修复**，各有自己的记录：[指针槽位必须先解码](DyldCachePointerSlotDecoding.md)、
+>   [指向本镜像导出符号的 bind 槽位](SelfBindPointerSlots.md)、[相对方法列表的选择器引用](RelativeMethodListSelectorReferences.md)、
+>   [relative list 跨文件](RelativeListsAcrossSubCacheFiles.md)、[cache 相对方法名的起算点](DyldCacheRelativeMethodNameBase.md)、
+>   [`swiftClassFlags` 留在类布局里](SwiftClassFlagsInClassLayout.md)，以及 2026-12-05 的
+>   [读损坏的二进制不崩溃、不卡死](DamagedBinaryReading.md)（读取辅助函数与约 30 处调用点）。
 
 ## `ResolvedSource` 这个 associatedtype 是被逼出来的
 
