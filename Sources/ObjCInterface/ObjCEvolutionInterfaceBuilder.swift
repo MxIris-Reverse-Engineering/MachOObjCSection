@@ -82,6 +82,15 @@ public struct ObjCEvolutionInterfaceImage<MachO: ObjCMetadataSource> {
 /// of a `modified` annotation are the declaration as each version renders
 /// it.
 ///
+/// An ivar whose type is an expanded struct or union is the exception: its
+/// fields, matched by name across the versions, carry annotations of their
+/// own — `// [○●●] added in 13.0` on the field that appeared, the field's two
+/// sides on one that changed — and the ivar's line names the versions it
+/// changed in without the two sides. These field annotations are compared
+/// from the renderings and state no lineage. An ivar whose struct opens or
+/// closes differently in some version, or whose fields are all unnamed, is
+/// annotated whole.
+///
 /// Declarations render with `ObjCGenerationOptions.default` — no member
 /// stripped, no comment added — since a stripped member would have no line to
 /// carry its annotation, and addresses and offsets differ in every version.
@@ -397,7 +406,7 @@ public struct ObjCEvolutionInterfaceBuilder: Sendable {
         for ivarInfo in ivars {
             let memberKey = ObjCMemberRecord.identityKey(of: ivarInfo)
             guard isKept(memberKey) else { continue }
-            renderings.record(ivarInfo.semanticString(using: context), for: memberKey, at: versionIndex)
+            renderings.recordIvar(ivarInfo, for: memberKey, at: versionIndex, context: context)
         }
         for propertyInfo in properties {
             let memberKey = ObjCMemberRecord.identityKey(of: propertyInfo)

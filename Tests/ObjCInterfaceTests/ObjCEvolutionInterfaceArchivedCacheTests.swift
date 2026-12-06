@@ -58,7 +58,24 @@ struct ObjCEvolutionInterfaceArchivedCacheTests {
         #expect(lines[firstLineIndex - 1] == "API_AVAILABLE(macos(13.0))")
     }
 
-    @Test("Every lineage that changed has exactly one annotation")
+    /// Each annotation with the index of the code line it belongs to: its own
+    /// line, or — for an annotation that did not fit and moved to a line of
+    /// its own — the line above.
+    private static func annotatedCodeLineIndices(in lines: [String]) -> [Int] {
+        lines.indices.compactMap { lineIndex in
+            let line = lines[lineIndex]
+            guard let annotationRange = annotationOpenings.lazy.compactMap({ line.range(of: $0) }).first else { return nil }
+            return line[..<annotationRange.lowerBound].allSatisfy(\.isWhitespace) ? lineIndex - 1 : lineIndex
+        }
+    }
+
+    /// A field of a struct or union ivar: a line indented past the ivar block's
+    /// own level, which declarations and their first lines never are.
+    private static func isFieldLine(_ line: String) -> Bool {
+        line.hasPrefix("        ") && !line.allSatisfy(\.isWhitespace)
+    }
+
+    @Test("Every lineage that changed has exactly one annotation, besides the fields of struct ivars")
     func everyChangedLineageHasOneAnnotation() async throws {
         let merged = try await Fixture.shared.load()
         let changedLineageCount = merged.evolution.allContainerLineages.reduce(0) { count, containerLineage in
@@ -66,10 +83,36 @@ struct ObjCEvolutionInterfaceArchivedCacheTests {
         }
         try #require(changedLineageCount > 0)
 
-        let annotationCount = try await Self.lines().filter { line in
-            Self.annotationOpenings.contains { line.contains($0) }
-        }.count
-        #expect(annotationCount == changedLineageCount)
+        let lines = try await Self.lines()
+        let annotatedCodeLineIndices = Self.annotatedCodeLineIndices(in: lines)
+        let fieldLineIndices = annotatedCodeLineIndices.filter { Self.isFieldLine(lines[$0]) }
+        #expect(annotatedCodeLineIndices.count - fieldLineIndices.count == changedLineageCount)
+        try #require(!fieldLineIndices.isEmpty)
+
+        // A field changes only with its ivar, whose own line says when.
+        let annotatedLineIndices = Set(annotatedCodeLineIndices)
+        for fieldLineIndex in fieldLineIndices {
+            let ivarLineIndex = try #require(lines[..<fieldLineIndex].lastIndex { $0.hasPrefix("    ") && !Self.isFieldLine($0) })
+            #expect(annotatedLineIndices.contains(ivarLineIndex), "\(lines[fieldLineIndex])")
+        }
+    }
+
+    /// AppKit's NSComboBoxCell keeps its flags in `struct __cbcFlags`; macOS
+    /// 13 took one bit from `reserved` for `_needsUpdatedTextInsets`.
+    @Test("A bit field added to a flags struct is annotated on its own line, and so is the field it took the bit from")
+    func bitFieldAddedToAFlagsStruct() async throws {
+        let lines = try await Self.lines()
+        let structLineIndex = try #require(lines.firstIndex { $0.hasPrefix("    struct __cbcFlags {") })
+        let closingLineIndex = try #require(lines[structLineIndex...].firstIndex(of: "    } _cbcFlags;"))
+        let block = lines[structLineIndex ... closingLineIndex]
+
+        #expect(lines[structLineIndex].hasSuffix("// [●●●] modified in 13.0"))
+        let addedFieldLine = try #require(block.first { $0.hasPrefix("        int _needsUpdatedTextInsets : 1;") })
+        #expect(addedFieldLine.hasSuffix("// [○○●] added in 13.0"))
+        let reservedFieldLine = try #require(block.first { $0.hasPrefix("        int reserved : 8;") })
+        #expect(reservedFieldLine.hasSuffix("// [●●●] modified in 13.0: int reserved : 9; → int reserved : 8;"))
+        // The fields that did not change carry nothing.
+        #expect(block.filter { $0.contains("// [") }.count == 3)
     }
 
     @Test("A removed declaration keeps its line, and only a whole lifecycle gets a macro")

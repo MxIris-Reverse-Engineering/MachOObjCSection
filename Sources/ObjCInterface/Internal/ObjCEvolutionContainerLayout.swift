@@ -1,6 +1,8 @@
 import ObjCDeclarationRendering
 import ObjCDiffing
+import ObjCDump
 import ObjCIndexing
+import ObjCMetadataSource
 import Semantic
 
 // MARK: - Renderings
@@ -9,6 +11,9 @@ import Semantic
 struct ObjCEvolutionRenderedGeneration: Sendable {
     let firstVersionIndex: Int
     let rendering: SemanticString
+    /// An ivar's rendering split at the fields of the struct or union its
+    /// type expands; `nil` for any other member or rendering.
+    var aggregate: ObjCEvolutionAggregateLines?
 }
 
 /// What the merged header needs of one container from the versions that had
@@ -32,12 +37,39 @@ struct ObjCEvolutionContainerRenderings: Sendable {
         for memberKey: ObjCAPIKey,
         at versionIndex: Int
     ) {
+        record(rendering, for: memberKey, at: versionIndex, aggregate: { nil })
+    }
+
+    /// Records an ivar's rendering in `versionIndex`, as
+    /// ``record(_:for:at:)`` records a member's, and, when it differs from the
+    /// one before, the rendering split at the fields of the struct or union
+    /// it expands, so the merged header can annotate the fields one by one.
+    mutating func recordIvar<MachO: ObjCMetadataSource>(
+        _ ivarInfo: ObjCIvarInfo,
+        for memberKey: ObjCAPIKey,
+        at versionIndex: Int,
+        context: ObjCRenderingContext<MachO>
+    ) {
+        let rendering = ivarInfo.semanticString(using: context)
+        record(rendering, for: memberKey, at: versionIndex) {
+            ObjCEvolutionAggregateLines.make(rendering: rendering, type: ivarInfo.type, context: context)
+        }
+    }
+
+    /// Appends a generation when `rendering` differs from the newest one;
+    /// `aggregate` runs only then.
+    private mutating func record(
+        _ rendering: SemanticString,
+        for memberKey: ObjCAPIKey,
+        at versionIndex: Int,
+        aggregate: () -> ObjCEvolutionAggregateLines?
+    ) {
         if let newestGeneration = generationsByMember[memberKey]?.last,
            newestGeneration.rendering.string == rendering.string {
             return
         }
         generationsByMember[memberKey, default: []].append(
-            ObjCEvolutionRenderedGeneration(firstVersionIndex: versionIndex, rendering: rendering)
+            ObjCEvolutionRenderedGeneration(firstVersionIndex: versionIndex, rendering: rendering, aggregate: aggregate())
         )
     }
 
@@ -48,7 +80,17 @@ struct ObjCEvolutionContainerRenderings: Sendable {
 
     /// The member's rendering in `versionIndex`, where the member is present.
     func rendering(of memberKey: ObjCAPIKey, atVersion versionIndex: Int) -> SemanticString? {
-        generationsByMember[memberKey]?.last { $0.firstVersionIndex <= versionIndex }?.rendering
+        generation(of: memberKey, atVersion: versionIndex)?.rendering
+    }
+
+    /// The member's generation in `versionIndex`, where the member is present.
+    func generation(of memberKey: ObjCAPIKey, atVersion versionIndex: Int) -> ObjCEvolutionRenderedGeneration? {
+        generationsByMember[memberKey]?.last { $0.firstVersionIndex <= versionIndex }
+    }
+
+    /// How many different renderings the member has had.
+    func generationCount(of memberKey: ObjCAPIKey) -> Int {
+        generationsByMember[memberKey]?.count ?? 0
     }
 }
 
@@ -168,7 +210,7 @@ struct ObjCEvolutionMemberLayout {
     /// after the nearest key before it in `versionOrder` that `merged` has
     /// (keys inserted on the way count), else right before the nearest one
     /// after it, else at the end. Keys `merged` already has keep their place.
-    static func interleaving(_ versionOrder: [ObjCAPIKey], into merged: [ObjCAPIKey]) -> [ObjCAPIKey] {
+    static func interleaving<Key: Hashable>(_ versionOrder: [Key], into merged: [Key]) -> [Key] {
         var result = merged
         var placedKeys = Set(merged)
         for (position, key) in versionOrder.enumerated() where !placedKeys.contains(key) {
@@ -198,6 +240,8 @@ struct ObjCEvolutionMemberLayout {
 ///
 /// - the container's own on its first line;
 /// - each member's on the member's first line;
+/// - for an ivar whose expanded struct or union changed, each field's on the
+///   field's line as well (``ObjCEvolutionFieldMerging``);
 /// - the superclass's and each adopted protocol's on a comment line of its
 ///   own above the first line, since they share it.
 ///
@@ -359,6 +403,9 @@ struct ObjCEvolutionContainerAssembler {
         writesAvailability: Bool
     ) -> [ObjCEvolutionLine] {
         guard var declaration = renderings.newestRendering(of: memberKey) else { return [] }
+        if let lineage, let fieldLines = fieldTrackedLines(memberKey, lineage: lineage, renderings: renderings, layout: layout, indentLevel: indentLevel) {
+            return fieldLines
+        }
         // A member that came or went with an adopted protocol may well be
         // older API whose own declaration leaves no record — NSView's anchors,
         // declared in a category of the SDK header — so its lifecycle says
@@ -378,18 +425,55 @@ struct ObjCEvolutionContainerAssembler {
         }
     }
 
+    /// An ivar whose rendering changed along the axis, laid out with each
+    /// field of its expanded struct or union annotated on the field's line;
+    /// `nil` when some version holding it does not split, or splits with
+    /// another shell — then the ivar is annotated whole.
+    ///
+    /// The ivar's own line keeps its presence, its arrival and departure and
+    /// its moves; a `modified` event there names only the version, since the
+    /// fields state what changed.
+    private func fieldTrackedLines(
+        _ memberKey: ObjCAPIKey,
+        lineage: ObjCMemberLineage,
+        renderings: ObjCEvolutionContainerRenderings,
+        layout: ObjCEvolutionMemberLayout,
+        indentLevel: Int
+    ) -> [ObjCEvolutionLine]? {
+        guard renderings.generationCount(of: memberKey) > 1 else { return nil }
+        var aggregatesByVersion: [ObjCEvolutionAggregateLines?] = []
+        for (versionIndex, isPresent) in lineage.presence.enumerated() {
+            guard isPresent else {
+                aggregatesByVersion.append(nil)
+                continue
+            }
+            guard let aggregate = renderings.generation(of: memberKey, atVersion: versionIndex)?.aggregate else { return nil }
+            aggregatesByVersion.append(aggregate)
+        }
+        return ObjCEvolutionFieldMerging.lines(
+            of: aggregatesByVersion,
+            openingAnnotation: annotation(of: lineage, subject: nil, renderings: renderings, layout: layout, writesModifiedSides: false),
+            openingIndentLevel: indentLevel
+        )
+    }
+
     /// A member's annotation. The two sides of a `modified` event are the
     /// member as each version rendered it; when those read the same and the
     /// member is a protocol requirement that changed sides, the sides are
-    /// `@required` and `@optional`.
+    /// `@required` and `@optional`. Without `writesModifiedSides`, a
+    /// `modified` event names only its version.
     private func annotation(
         of lineage: ObjCMemberLineage,
         subject: String?,
         renderings: ObjCEvolutionContainerRenderings,
-        layout: ObjCEvolutionMemberLayout
+        layout: ObjCEvolutionMemberLayout,
+        writesModifiedSides: Bool = true
     ) -> ObjCEvolutionAnnotation? {
         let events = lineage.events.map { event -> ObjCEvolutionAnnotation.Event in
             guard event.status == .modified else { return Self.presenceEvent(event) }
+            guard writesModifiedSides else {
+                return ObjCEvolutionAnnotation.Event(versionIndex: event.versionIndex, change: .modified(old: nil, new: nil), viaProtocolName: event.viaProtocolName)
+            }
             let previousVersionIndex = event.versionIndex - 1
             var oldSide = renderings.rendering(of: lineage.key, atVersion: previousVersionIndex).map(ObjCEvolutionMarking.singleLine)
             var newSide = renderings.rendering(of: lineage.key, atVersion: event.versionIndex).map(ObjCEvolutionMarking.singleLine)
