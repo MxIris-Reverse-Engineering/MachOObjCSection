@@ -12,7 +12,7 @@
 
 ## 摘要
 
-`ObjCEvolutionInterfaceBuilder` 合并出的头文件里，一个类型是内联展开的 struct 或 union 的 ivar（典型是 `struct { int _hidden : 1; … } _flags;` 这样的位域标志字）一旦变了，整个 struct 被压成一行，新旧两边并排写在 struct 第一行的注释里，往往几百上千个字符，看不出到底是哪一个位域变了。本案把变化下放到字段：每个字段按名字跨版本对应，字段自己有存在位图，新增、删除、修改各标在字段那一行，删掉的字段留在它最后出现的位置；struct 第一行只留 ivar 自己的位图、增删与搬迁，修改只写一个不带两边的 `modified in X`。嵌套的、字段有名字的 struct 递归同样处理。struct 外壳（第一行与 `} _flags;`）在各版本不一样，或者字段全都没有名字时，照旧整体标注。只改合并头文件的渲染，`ObjCAPIEvolution`、lineage 报告和 JSON 都不变。
+`ObjCEvolutionInterfaceBuilder` 合并出的头文件里，一个类型是内联展开的 struct 或 union 的 ivar（典型是 `struct { int _hidden : 1; … } _flags;` 这样的位域标志字）一旦变了，整个 struct 被压成一行，新旧两边并排写在 struct 第一行的注释里，往往几百上千个字符，看不出到底是哪一个位域变了。本案把变化下放到字段：每个字段按名字跨版本对应，字段自己有存在位图，新增、删除、修改各标在字段那一行，删掉的字段留在它最后出现的位置；struct 第一行只留 ivar 自己的位图、增删与搬迁，修改只写一个不带两边的 `modified in X`；struct 外壳（第一行与 `} _flags;`）变了的那一版，再写外壳的两边（`struct __aFlags { … } _aFlags; → struct { … } _aFlags;`），字段照常逐个比较。嵌套的、字段有名字的 struct 递归同样处理。某版不是展开的 struct，或者字段全都没有名字时，照旧整体标注。只改合并头文件的渲染，`ObjCAPIEvolution`、lineage 报告和 JSON 都不变。
 
 ## 动机
 
@@ -38,20 +38,22 @@
 - **struct ivar 怎么渲染**：`ObjCIvarInfo.semanticString(using:)`（`Sources/ObjCDeclarationRendering/ObjCDump+SemanticString.swift:307`）对数组、指针、修饰符逐层展开到元素类型，`ObjCType.semanticDecoded(level: 1, context:)` 遇到 struct / union 时，在 `context.isExpandHandler(name, isStruct)` 为真时写 ` {`、`MemberList(level: 2)` 里每个字段一行（`ObjCField.semanticString(fallbackName: "x<i>", level: 2, context:)`，公开）、再 `Indent(level: 1)` + `}`。嵌套的 struct 字段同理，层级加一。合并头文件用的 `isExpandHandler`（`ObjCInterfaceBuilder.makeContext`，`Sources/ObjCInterface/ObjCInterfaceBuilder.swift:85`）：匿名的一律展开，有名字的只在本镜像没有它的独立定义时展开——所以同一个有名字的 struct 在不同版本可能一会儿展开、一会儿按名字引用，那就是外壳变了。
 - **字段的名字**：`ObjCField.name` 是 `String?`。类型编码不带字段名时为 `nil`，渲染成位置名 `x0`、`x1`……；匿名的嵌套 union 名字是空串，渲染成 `} ;`。AppKit 那 129 个里有 7 个字段全无名字。
 - **0015 的不变式**：归档 cache 测试 `everyChangedLineageHasOneAnnotation`（`Tests/ObjCInterfaceTests/ObjCEvolutionInterfaceArchivedCacheTests.swift`）断言「有变化的 lineage 数 == 头文件里的标注数」。本案让 struct 第一行保留不带两边的 `modified in X`，所以每条 lineage 仍恰好一条标注；字段标注是另加的，测试改为只数字段行以外的标注。
-- **验证过什么**：实现前先用归档的 macOS 11.0.1 / 12.0.1 / 13.0 cache 跑出 AppKit 的三版合并头文件作基线，实现后再跑一份逐行对比（见落地步骤 3 的证据）。三版里带 `modified` 的 struct ivar 有 41 个，7 个仍整体标注：5 个是 12.0.1 的类型编码去掉了 struct 标签名（`struct __aFlags {` → `struct {`），外壳变了；2 个字段全无名字。按 51 版文件里各次 `modified` 两边粗算：129 个里外壳变过的 12 个、最外层字段全无名字的约 11 个，其余约 106 个逐字段标注。
+- **验证过什么**：实现前先用归档的 macOS 11.0.1 / 12.0.1 / 13.0 cache 跑出 AppKit 的三版合并头文件作基线，实现后再跑一份逐行对比（见落地步骤 3 的证据）。三版里带 `modified` 的 struct ivar 有 41 个。最初的实现要求外壳各版相同，7 个因此整体标注：5 个是 12.0.1 的类型编码去掉了 struct 标签名（`struct __aFlags {` → `struct {`）或数组维度变了（`_subsystemContexts[20]` → `[18]`），2 个字段全无名字。按 51 版文件里各次 `modified` 两边粗算，129 个里外壳变过的有 12 个，于是改为外壳变化也逐字段（见决策日志）；之后三版里只剩字段全无名字的 2 个整体标注，51 版粗算约 11 个。
 
 ## 提议方案
 
 对每个 ivar，`ObjCEvolutionContainerRenderings` 在记录一代新渲染时，顺带把它切成「外壳 + 字段」：外壳是 struct 第一行（`struct {`、`const struct Foo {`）和最后一行（`} _flags;`、`} *_stack;`、`} _rowTables[2];`），中间按字段切成一段一段，每段记下字段的 key（有名字的用名字，没名字的用 `#<第几个无名字段>`）。切分靠逐个字段单独渲染、按行数对齐整体渲染的行，再核对每段第一行，对不上就放弃切分。
 
-组装一个渲染在轴上变过的 ivar 时（不止一代渲染；不要求 lineage 里有 `modified`——ivar 删掉又加回、两次的字段不同时，lineage 只有 `removed` 与 `added`，字段的变化照样要标），如果它在场的每个版本都切得开、外壳文字完全相同，就走逐字段：
+组装一个渲染在轴上变过的 ivar 时（不止一代渲染；不要求 lineage 里有 `modified`——ivar 删掉又加回、两次的字段不同时，lineage 只有 `removed` 与 `added`，字段的变化照样要标），如果它在场的每个版本都切得开，就走逐字段：
 
-- **struct 第一行**：ivar 自己的位图；`added` / `removed` / `moved` 照旧；`modified` 只写 `modified in X`，不写两边。所以每条 lineage 仍恰好一条标注。
+- **struct 第一行**：ivar 自己的位图；`added` / `removed` / `moved` 照旧；`modified` 只写 `modified in X`，不写两边——除非那一版的外壳与上一版不同，这时写外壳的两边，字段用省略号代替（`struct _sFlags { … } sFlags; → struct { … } sFlags;`）。所以每条 lineage 仍恰好一条标注。struct 的第一行与最后一行取最新一版的。
 - **字段**：合并顺序取最新版本的顺序，删掉的字段插回它最后出现的位置（与成员的 `ObjCEvolutionMemberLayout.interleaving` 同一规则）。字段的位图 = 该版本 ivar 在场且有这个字段。事件只在 ivar 两次在场之间比较（中间缺席的版本跳过）：前无后有 `added`，前有后无 `removed`，文字不同 `modified`，两边是字段各自压成的一行（`int _reserved : 28; → int _reserved : 27;`）。ivar 本身加入或删掉时，字段不跟着重复标注——与「加入的容器只标容器那一行，成员不再各自标注」一致。没有事件的字段不标注。
-- **嵌套**：字段本身是展开的 struct / union、各版本切得开且外壳相同，就递归：它的第一行挂自己的位图与不带两边的 `modified`，里面的字段各自标注；否则整个嵌套字段当一个字段比较，两边压成一行。
+- **嵌套**：字段本身是展开的 struct / union、在场的各版本都切得开，就递归：它的第一行挂自己的位图与 `modified`（外壳变了的那版写外壳两边，否则不写两边），里面的字段各自标注；否则整个嵌套字段当一个字段比较，两边压成一行。
 - **字段行的缩进**：渲染里第 1 行起自带的空格换算成 `ObjCEvolutionLine.indentLevel`，所以超过列宽上限、换到下一行的字段标注落在比字段深一级的位置，和其他成员一样。
 
-不满足条件的 ivar 照 0015 整体标注：外壳在某两版之间变了（指针换成内联、有名字的 struct 在某版按名字引用、数组维度变了、struct 换成 union），某版不是展开的 struct，或某一层的字段全无名字（`x0`……按位置命名，插一个字段后面全错位，不如整体比较诚实）。
+不满足条件的 ivar 照 0015 整体标注：某版不是展开的 struct（换成了别的类型、有名字的 struct 在某版按名字引用而不展开），或某一层的字段全无名字（`x0`……按位置命名，插一个字段后面全错位，不如整体比较诚实）。只是外壳变了——struct 名字去掉或改了、数组维度变了、struct 换成 union、加了指针——仍逐字段。
+
+外壳变化只在 lineage 的 `modified` 事件上说明。ivar 删掉又加回、两次外壳不同时，lineage 只有 `removed` 与 `added`，struct 行不写外壳的变化，只显示最新一版的外壳；字段的变化照常标。
 
 ### 非目标
 
@@ -98,9 +100,9 @@ ObjCEvolutionRenderedGeneration
 
 ObjCEvolutionContainerAssembler.lines(forContainer:…)
 └── memberLines(memberKey, lineage, …)
-    + if every present generation splits and the shells match:
+    + if every present generation splits:
     +     ObjCEvolutionFieldMerger.lines(aggregatesByVersion:, memberAnnotation:, indentLevel:)
-    +         ├── struct line   ← ivar annotation, `modified` without sides
+    +         ├── struct line   ← ivar annotation, `modified` without sides, or with the two shells
     +         ├── field lines   ← per-field presence + added / removed / modified(old → new)
     +         │     └── nested struct with named fields → recurse
     +         └── closing line
@@ -134,6 +136,13 @@ struct ObjCEvolutionAggregateLines: Sendable {
     /// Whether `other` has the same opening and closing text.
     func hasSameShell(as other: ObjCEvolutionAggregateLines) -> Bool
 
+    /// `struct __flags { … } _flags;` — one side of a change to the shell.
+    var shellText: String
+
+    /// The opening line's change from `older` to `newer`: the two shells when
+    /// they differ, else `modified` without sides.
+    static func openingChange(from older: ObjCEvolutionAggregateLines, to newer: ObjCEvolutionAggregateLines) -> ObjCEvolutionAnnotation.Event.Change
+
     /// `rendering` split at the fields of the struct or union `type` leads
     /// to (through arrays, pointers and modifiers), or `nil` when the
     /// rendering does not expand it, a level names no field, two fields share
@@ -141,7 +150,6 @@ struct ObjCEvolutionAggregateLines: Sendable {
     static func make<MachO: ObjCMetadataSource>(
         rendering: SemanticString,
         type: ObjCType?,
-        level: Int,
         context: ObjCRenderingContext<MachO>
     ) -> ObjCEvolutionAggregateLines?
 }
@@ -161,12 +169,13 @@ struct ObjCEvolutionFieldLines: Sendable {
 
 记录：`ObjCEvolutionContainerRenderings.recordIvar(_ ivarInfo: ObjCIvarInfo, for memberKey: ObjCAPIKey, at versionIndex: Int, context:)` 渲染 ivar；与最新一代文字相同就返回，否则切分后追加一代。切分只在追加时做一次，一个 ivar 至多做「渲染变化次数」次。
 
-组装：`memberLines` 先看成员有没有不止一代渲染（`generationCount(of:) > 1`）；有，就对每个在场的版本取那一代（`generation(of:atVersion:)`），全部切得开、外壳与最新一代相同，才交给字段合并（`fieldTrackedLines`）；ivar 自己的标注由 `annotation(of:…, writesModifiedSides: false)` 生成。方法与属性的每一代都没有切分结果，在第一个在场版本就退回原路径。字段合并（递归函数，输入是每版本的 `ObjCEvolutionAggregateLines?`，`nil` 表示外层缺席）：
+组装：`memberLines` 先看成员有没有不止一代渲染（`generationCount(of:) > 1`）；有，就对每个在场的版本取那一代（`generation(of:atVersion:)`），全部切得开，才交给字段合并（`fieldTrackedLines`）；ivar 自己的标注在那里生成：`added` / `removed` / 搬迁照旧，`modified` 用 `openingChange(from:to:)` 比较事件版本与前一版的切分结果。方法与属性的每一代都没有切分结果，在第一个在场版本就退回原路径。字段合并（递归函数，输入是每版本的 `ObjCEvolutionAggregateLines?`，`nil` 表示外层缺席）：
 
 1. 合并 key：从最新版本往前，`ObjCEvolutionMemberLayout.interleaving(order, into: merged)`。
 2. 每个 key：`fieldsByVersion[v]`；位图 `presence[v] = fieldsByVersion[v] != nil`。
 3. 事件：`previous` 是上一个外层在场的版本；外层在场的版本 `v` 与 `previous` 比较，`nil → 有` 为 `added`、`有 → nil` 为 `removed`、行文字不同为 `modified`。
-4. 嵌套：该字段每个在场版本都有 `aggregate` 且外壳与最新的相同 → 递归，字段第一行的 `modified` 不写两边；否则 `modified` 两边是 `ObjCEvolutionMarking.singleLine(text:)` 压成的字段文字。外壳在递归前就比好，递归不会再退回。
+4. 嵌套：该字段每个在场版本都有 `aggregate` → 递归，字段第一行的 `modified` 由 `openingChange(from:to:)` 决定（外壳变了写外壳两边，否则不写两边）；否则 `modified` 两边是 `ObjCEvolutionMarking.singleLine(text:)` 压成的字段文字。
+4a. 第一行与最后一行取最新在场版本的那一份；外壳不同的版本只在第一行的 `modified` 里出现。
 5. 字段内容取最新在场版本的那一段；行首空格按 `ObjCEvolutionMarking.indentWidth` 换算成 `indentLevel`（`ObjCEvolutionFieldMerging.indentedLine`，除不尽就保留原样、`indentLevel` 为 0）。
 
 字段标注让声明块里带标注的行变长，块内统一的对齐列会跟着右移（上限仍是 72 列），同一个类里其他成员的标注也一起移过去；只是空格数变了。
@@ -232,7 +241,11 @@ struct ObjCEvolutionFieldLines: Sendable {
      - `aModifiedFieldShowsItsOwnTwoSides`
      - `aRemovedFieldStaysWhereItLastAppeared`
      - `aNestedStructIsTrackedFieldByField`
-     - `aChangedShellKeepsTheWholeIvarAnnotation`
+     - `aChangedShellIsStatedOnTheStructLine`
+     - `aChangedShellAloneAnnotatesNoField`
+     - `aChangedDeclaratorIsPartOfTheShell`
+     - `aNestedShellChangeIsStatedOnTheNestedLine`
+     - `anIvarThatStopsExpandingKeepsTheWholeIvarAnnotation`
      - `allUnnamedFieldsKeepTheWholeIvarAnnotation`
      - `fieldsOfAnAddedIvarRepeatNoAnnotation`
      - `aFieldComparesAcrossVersionsTheIvarWasAbsent`
@@ -257,9 +270,24 @@ struct ObjCEvolutionFieldLines: Sendable {
    - 验收：人读；`git diff --stat` 只含这两份文件与本提案
    - 证据：使用指南合并头文件一节加了一条「类型是内联展开的 struct 或 union 的 ivar，变化标在字段上」；术语表 evolution interface 一条注明字段标注不是 lineage；`ObjCEvolutionInterfaceBuilder` 的公开文档注释同步补了一段。
 
-C1. **检查点：全量测试** —— 依赖：步骤 1–4
+5. **外壳变化也逐字段**（用户看过第一版后追加）—— `ObjCEvolutionFieldTracking.swift`、`ObjCEvolutionContainerLayout.swift` 的 `fieldTrackedLines`、两个测试文件、使用指南
+   - 依赖：步骤 2
+   - 行为：
+     - `aChangedShellIsStatedOnTheStructLine`
+     - `aChangedShellAloneAnnotatesNoField`
+     - `aChangedDeclaratorIsPartOfTheShell`
+     - `aNestedShellChangeIsStatedOnTheNestedLine`
+     - `anIvarThatStopsExpandingKeepsTheWholeIvarAnnotation`
+     - `structNameDroppedFromTheEncoding`（`NSScroller` 的 `sFlags`：12.0.1 起编码不再带 `_sFlags` 这个名字，位域一个没变）
+   - 验收：先写测试看它变红，再实现；`--filter ObjCEvolutionIvarFieldTests` 与 `--filter ObjCInterfaceTests` → 退出码 0；三版 AppKit 头文件里外壳变化的 struct 改为只在 struct 行写外壳两边
+   - 证据：
+     - 变红：新测试在第一版实现上 4 条失败（`anIvarThatStopsExpanding…` 是守住原行为的，本来就过）。
+     - 变绿：`--filter ObjCEvolutionIvarFieldTests` 退出码 0，`Test run with 19 tests in 1 suite passed`。`--filter ObjCInterfaceTests` 100 个里 99 个通过、新的 `structNameDroppedFromTheEncoding` 通过；失败的 1 个是 `stripSynthesizedMethodsRemovesSetters`，见 C1。
+     - 三版 AppKit 头文件（`candidate-shell.h`）：5 个外壳变化的 struct 都改为 `modified in 12.0.1: struct _sFlags { … } sFlags; → struct { … } sFlags;` 这样的一行（4 个去掉了名字，`_subsystemContexts` 是数组维度 20 → 18），只剩字段全无名字的 2 个整体标注；比第一版多出 6 行代码，是这几个 struct 里被删字段放回原位。
+
+C1. **检查点：全量测试** —— 依赖：步骤 1–5
    - 验收：`swift test` 全量 → 退出码 0
-   - 证据：退出码 1，唯一失败是 `ObjectiveCSymbolLanguageTests.cAndCPlusPlusStoreLeavesObjectiveCNamesOut()`（`ObjectiveCSymbolLanguageTests.swift:97:9: Expectation failed: filedCNameCount == cNameCount`），其余各组全部通过（`ObjCInterfaceTests` 95 个、`ObjCIndexingTests` 等）。同一条测试在 `next`（`c1a874c`）的临时 detached worktree 上同样失败，是基线就有的问题，与本案无关，未修。
+   - 证据：步骤 5 之后重跑，退出码 1，失败只有下面这一条基线问题；`ObjCInterfaceTests` 100 个全部通过。步骤 5 单跑 `--filter ObjCInterfaceTests` 时 `stripSynthesizedMethodsRemovesSetters` 失败过一次（`ObjCInterfaceTests.swift:238:9`），单独连跑 5 次、全量重跑都通过：它从 `indexer.classNames` 里挑第一个有合成 setter 的类再做子串判断，挑中哪个类随进程而变，与本案改的代码路径无关，未修。第一版时也是退出码 1，唯一失败是 `ObjectiveCSymbolLanguageTests.cAndCPlusPlusStoreLeavesObjectiveCNamesOut()`（`ObjectiveCSymbolLanguageTests.swift:97:9: Expectation failed: filedCNameCount == cNameCount`），其余各组全部通过（`ObjCInterfaceTests` 95 个、`ObjCIndexingTests` 等）。同一条测试在 `next`（`c1a874c`）的临时 detached worktree 上同样失败，是基线就有的问题，与本案无关，未修。
 
 ## 决策日志
 
@@ -272,3 +300,4 @@ C1. **检查点：全量测试** —— 依赖：步骤 1–4
 | 2026-12-06 | 逐字段的触发条件改为「渲染不止一代」 | 实现时发现 ivar 删掉又加回时 lineage 没有 `modified`，两次的字段不同也该标；按渲染代数判断能覆盖这种情况，渲染没变过的 ivar 也就不必切分比较 |
 | 2026-12-06 | 后续项：外壳变化时仍逐字段 | 实测外壳变化多来自 12.0 的类型编码去掉 struct 标签名，51 版里约 12 个 struct ivar 因此整条历史退回整体标注。可以改成外壳变化只在 struct 行写外壳的两边、字段照常逐个比较；超出这次批准的范围，留给用户决定 |
 | 2026-12-06 | 实现完成，本地合进 `next` | 步骤 0–4 验收通过，检查点 C1 见落地步骤；按批准不推送、不发版，编号与 Implemented 留到正式收尾 |
+| 2026-12-06 | 外壳变化也逐字段；struct 行保留 `modified in X` | 用户看过第一版后选定：外壳变了的那一版在 struct 行写外壳两边（字段用 `…` 代替），字段照常逐个比较，嵌套 struct 同样；不再展开或字段全无名字的仍整体标注。struct 行不带两边的 `modified in X` 经用户确认保留。加为落地步骤 5 |
