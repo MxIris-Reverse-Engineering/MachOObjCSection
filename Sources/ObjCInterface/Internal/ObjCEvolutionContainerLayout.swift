@@ -403,7 +403,7 @@ struct ObjCEvolutionContainerAssembler {
         writesAvailability: Bool
     ) -> [ObjCEvolutionLine] {
         guard var declaration = renderings.newestRendering(of: memberKey) else { return [] }
-        if let lineage, let fieldLines = fieldTrackedLines(memberKey, lineage: lineage, renderings: renderings, layout: layout, indentLevel: indentLevel) {
+        if let lineage, let fieldLines = fieldTrackedLines(memberKey, lineage: lineage, renderings: renderings, indentLevel: indentLevel) {
             return fieldLines
         }
         // A member that came or went with an adopted protocol may well be
@@ -427,17 +427,18 @@ struct ObjCEvolutionContainerAssembler {
 
     /// An ivar whose rendering changed along the axis, laid out with each
     /// field of its expanded struct or union annotated on the field's line;
-    /// `nil` when some version holding it does not split, or splits with
-    /// another shell — then the ivar is annotated whole.
+    /// `nil` when some version holding it does not split — it is no expanded
+    /// struct there, or its fields are all unnamed — and the ivar is then
+    /// annotated whole.
     ///
     /// The ivar's own line keeps its presence, its arrival and departure and
-    /// its moves; a `modified` event there names only the version, since the
-    /// fields state what changed.
+    /// its moves. A `modified` event there names the version, and the two
+    /// shells where the struct opens or closes differently; the fields state
+    /// the rest.
     private func fieldTrackedLines(
         _ memberKey: ObjCAPIKey,
         lineage: ObjCMemberLineage,
         renderings: ObjCEvolutionContainerRenderings,
-        layout: ObjCEvolutionMemberLayout,
         indentLevel: Int
     ) -> [ObjCEvolutionLine]? {
         guard renderings.generationCount(of: memberKey) > 1 else { return nil }
@@ -450,9 +451,26 @@ struct ObjCEvolutionContainerAssembler {
             guard let aggregate = renderings.generation(of: memberKey, atVersion: versionIndex)?.aggregate else { return nil }
             aggregatesByVersion.append(aggregate)
         }
+        let events = lineage.events.map { event -> ObjCEvolutionAnnotation.Event in
+            guard event.status == .modified else { return Self.presenceEvent(event) }
+            // A modified event compares the version with the one before, and
+            // both hold the ivar.
+            let previousVersionIndex = event.versionIndex - 1
+            guard aggregatesByVersion.indices.contains(previousVersionIndex),
+                  aggregatesByVersion.indices.contains(event.versionIndex),
+                  let olderAggregate = aggregatesByVersion[previousVersionIndex],
+                  let newerAggregate = aggregatesByVersion[event.versionIndex]
+            else {
+                return ObjCEvolutionAnnotation.Event(versionIndex: event.versionIndex, change: .modified(old: nil, new: nil))
+            }
+            return ObjCEvolutionAnnotation.Event(
+                versionIndex: event.versionIndex,
+                change: ObjCEvolutionAggregateLines.openingChange(from: olderAggregate, to: newerAggregate)
+            )
+        }
         return ObjCEvolutionFieldMerging.lines(
             of: aggregatesByVersion,
-            openingAnnotation: annotation(of: lineage, subject: nil, renderings: renderings, layout: layout, writesModifiedSides: false),
+            openingAnnotation: Self.annotation(subject: nil, presence: lineage.presence, events: events, imageMoves: lineage.imageMoves),
             openingIndentLevel: indentLevel
         )
     }
@@ -460,20 +478,15 @@ struct ObjCEvolutionContainerAssembler {
     /// A member's annotation. The two sides of a `modified` event are the
     /// member as each version rendered it; when those read the same and the
     /// member is a protocol requirement that changed sides, the sides are
-    /// `@required` and `@optional`. Without `writesModifiedSides`, a
-    /// `modified` event names only its version.
+    /// `@required` and `@optional`.
     private func annotation(
         of lineage: ObjCMemberLineage,
         subject: String?,
         renderings: ObjCEvolutionContainerRenderings,
-        layout: ObjCEvolutionMemberLayout,
-        writesModifiedSides: Bool = true
+        layout: ObjCEvolutionMemberLayout
     ) -> ObjCEvolutionAnnotation? {
         let events = lineage.events.map { event -> ObjCEvolutionAnnotation.Event in
             guard event.status == .modified else { return Self.presenceEvent(event) }
-            guard writesModifiedSides else {
-                return ObjCEvolutionAnnotation.Event(versionIndex: event.versionIndex, change: .modified(old: nil, new: nil), viaProtocolName: event.viaProtocolName)
-            }
             let previousVersionIndex = event.versionIndex - 1
             var oldSide = renderings.rendering(of: lineage.key, atVersion: previousVersionIndex).map(ObjCEvolutionMarking.singleLine)
             var newSide = renderings.rendering(of: lineage.key, atVersion: event.versionIndex).map(ObjCEvolutionMarking.singleLine)

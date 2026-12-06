@@ -509,10 +509,12 @@ let merged = try builder.build(availabilityPlatform: "macos")
   多了一位，标注写在多出来的那个字段上（`// [○●●] added in 13.0`），让出位数的字段写自己的两边
   （`modified in 13.0: int reserved : 9; → int reserved : 8;`），删掉的字段留在它最后出现的位置。字段按名字跨版本对应，
   有自己的存在位图，只在 ivar 两次在场之间比较，不重复 ivar 本身的加入与删除。struct 那一行只留 ivar 自己的位图、增删、
-  搬迁和一个不带两边的 `modified in 13.0`，所以「每条 lineage 恰好一条标注」照旧成立，字段标注是另加的。嵌套的、字段有名字的
-  struct 同样逐字段标。两种情况仍把整个 struct 压成一行当两边：外壳在某两版之间变了（有名字的 struct 变成匿名、指针换成
-  内联、数组维度变了），或者字段全都没有名字（按位置命名为 `x0`、`x1`……，插一个字段后面全错位）。字段标注只在合并头文件里有，
-  `ObjCAPIEvolution` 和 lineage 报告仍按整个 ivar 记一次 `modified`。
+  搬迁和一个不带两边的 `modified in 13.0`，所以「每条 lineage 恰好一条标注」照旧成立，字段标注是另加的。struct 的第一行或
+  最后一行变了的那一版（编码去掉了 struct 的名字、数组维度变了），这一行写外壳的两边，字段用省略号代替：
+  `modified in 12.0.1: struct _sFlags { … } sFlags; → struct { … } sFlags;`，字段照常逐个比较。嵌套的、字段有名字的 struct
+  同样逐字段标。两种情况仍把整个 struct 压成一行当两边：某版它不是展开的 struct（换成了别的类型，或按名字引用），或者字段全都
+  没有名字（按位置命名为 `x0`、`x1`……，插一个字段后面全错位）。字段标注只在合并头文件里有，`ObjCAPIEvolution` 和 lineage
+  报告仍按整个 ivar 记一次 `modified`。
 - **C struct 与 union 不参与追踪。** 它们放在最后，每个取自定义它的最新版本，前面一行注释说明这一点。
 - **声明会在几个 image 之间搬家的，一个版本交一组 image。** 见下一节。
 
