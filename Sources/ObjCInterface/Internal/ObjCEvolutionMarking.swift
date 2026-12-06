@@ -102,7 +102,13 @@ enum ObjCEvolutionMarking {
     /// A rendering on one line, for the two sides of a `modified` phrase: the
     /// lines of an inline-expanded struct joined by single spaces.
     static func singleLine(_ source: SemanticString) -> String {
-        source.string
+        singleLine(text: source.string)
+    }
+
+    /// Text of one or more lines on one line, as ``singleLine(_:)`` puts a
+    /// rendering.
+    static func singleLine(text: String) -> String {
+        text
             .split(separator: "\n")
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }

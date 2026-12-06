@@ -31,7 +31,8 @@ MachOSwiftSection 的同名开关在 `SwiftDeclarationPrintConfiguration` 上。
 
 同一个二进制 N ≥ 2 个版本的头文件按声明合并成的一份：外观与 `objc dump` 相同，有变化的声明带存在位图和
 「在哪一版加入、删除、修改」的注释，删掉的声明留在它最后出现的位置。每条注释都是 `ObjCAPIEvolution` 里的一条
-lineage，没有注释就是整条轴上都在、从没变过。与 lineage 报告（`objc evolution` 的输出）是同一份事实的两种视图：
+lineage，没有注释就是整条轴上都在、从没变过；唯一的例外是 struct 或 union 类型的 ivar 里逐个字段的注释，它们由各版本的
+渲染比出，不是 lineage。与 lineage 报告（`objc evolution` 的输出）是同一份事实的两种视图：
 报告逐条列变化，这一份把变化摆回声明原处。MachOSwiftSection 的 `evolution --interface` 是 Swift 一侧的同名视图。
 
 - **主要出现在**：`Sources/ObjCInterface/ObjCEvolutionInterfaceBuilder.swift`、`Sources/ObjCInterface/Internal/`

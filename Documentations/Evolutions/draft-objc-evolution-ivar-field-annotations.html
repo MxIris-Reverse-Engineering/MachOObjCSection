@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Draft - 合并头文件里 struct 与 union 类型的 ivar 逐字段标注变化</title>
+<style>
+/* Evolution proposal page, shared style (style A, "Apple documentation").
+   Copy this whole <style> block verbatim. Page-specific rules, if any, go only
+   in the marked block at the end. Must render in WebKit (Safari, Xcode preview,
+   Quick Look): no JavaScript, no external resources. */
+:root {
+  --background: #ffffff; --foreground: #1d1d1f; --secondary: #6e6e73; --separator: #d2d2d7;
+  --panel: #f5f5f7; --code-background: #f2f2f4; --accent: #0071e3;
+  --added: #1f8a4c; --added-fill: #e3f5ea;
+  --changed: #b26a00; --changed-fill: #fdf0db;
+  --removed: #c62828; --removed-fill: #fbe4e4;
+  --moved: #0066cc; --moved-fill: #e5f0fc;
+  --kept: #6e6e73; --kept-fill: #ececef;
+  --token-keyword: #ad3da4; --token-type: #3900a0; --token-string: #c41a16; --token-number: #1c00cf;
+  --token-comment: #707f8c; --token-macro: #643820;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #1c1c1e; --foreground: #f2f2f7; --secondary: #a1a1a6; --separator: #3a3a3c;
+    --panel: #2c2c2e; --code-background: #2a2a2d; --accent: #4ea1ff;
+    --added: #4cd281; --added-fill: #183826;
+    --changed: #ffb340; --changed-fill: #3d2c10;
+    --removed: #ff6b6b; --removed-fill: #3d1a1a;
+    --moved: #5aa9ff; --moved-fill: #142b45;
+    --kept: #b0b0b5; --kept-fill: #333336;
+    --token-keyword: #fc5fa3; --token-type: #d0a8ff; --token-string: #fc6a5d; --token-number: #d0bf69;
+    --token-comment: #7f8c98; --token-macro: #fd8f3f;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--background); color: var(--foreground);
+  font: 15px/1.65 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+  -webkit-font-smoothing: antialiased; }
+.page { max-width: 1080px; margin: 0 auto; padding: 28px 24px 72px; }
+.svg-definitions { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+/* Header */
+.eyebrow { margin: 0 0 6px; font-size: 13px; color: var(--secondary); }
+.crumb + .crumb::before { content: " / "; }
+h1 { font-size: 28px; line-height: 1.3; letter-spacing: -0.01em; margin: 0 0 12px; }
+h1 code { font-size: 0.8em; }
+.proposal-number { color: var(--secondary); margin-right: 4px; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0; font-size: 13px; color: var(--secondary); }
+.meta div { display: flex; gap: 6px; align-items: baseline; }
+.meta dd { margin: 0; color: var(--foreground); }
+.meta dd code { font-size: 12px; }
+.status { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--kept); background: var(--kept-fill); }
+.status-accepted { color: var(--moved); background: var(--moved-fill); }
+.status-in-progress { color: var(--changed); background: var(--changed-fill); }
+.status-implemented { color: var(--added); background: var(--added-fill); }
+.status-rejected, .status-withdrawn { color: var(--removed); background: var(--removed-fill); }
+
+/* Table of contents */
+.toc { margin: 22px 0 8px; padding: 8px 10px; background: var(--panel); border-radius: 12px; }
+.toc ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 4px; }
+.toc li { margin: 0; }
+.toc a { display: inline-block; padding: 3px 11px; border-radius: 999px; color: var(--accent); text-decoration: none; font-size: 14px; }
+.toc a:hover { background: var(--background); }
+
+/* Text */
+section { scroll-margin-top: 16px; }
+h2 { font-size: 21px; margin: 40px 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--separator); }
+h3 { font-size: 16px; margin: 22px 0 8px; }
+h4 { font-size: 15px; margin: 18px 0 6px; }
+p { margin: 10px 0; }
+a { color: var(--accent); }
+ul, ol { padding-left: 22px; }
+li { margin: 4px 0; }
+blockquote { margin: 12px 0; padding: 2px 14px; border-left: 3px solid var(--separator); color: var(--secondary); }
+hr { border: none; border-top: 1px solid var(--separator); margin: 24px 0; }
+
+/* Code */
+code { font: 0.86em/1.4 ui-monospace, "SF Mono", Menlo, monospace; background: var(--code-background); padding: 1px 5px; border-radius: 5px; }
+pre { background: var(--code-background); border-radius: 10px; padding: 14px 16px; overflow-x: auto; -webkit-overflow-scrolling: touch; font: 12.5px/1.6 ui-monospace, "SF Mono", Menlo, monospace; }
+pre code { font: inherit; background: none; padding: 0; border-radius: 0; }
+.token-keyword { color: var(--token-keyword); font-weight: 600; }
+.token-type { color: var(--token-type); }
+.token-string { color: var(--token-string); }
+.token-number { color: var(--token-number); }
+.token-comment { color: var(--token-comment); }
+.token-macro { color: var(--token-macro); }
+
+/* Callouts */
+.callout { background: var(--panel); border-left: 4px solid var(--accent); border-radius: 10px; padding: 12px 16px; margin: 14px 0; }
+.callout-note { border-left-color: var(--secondary); }
+.callout-warning { border-left-color: var(--changed); }
+.callout-title { margin: 0 0 6px; font-weight: 600; }
+.callout > :last-child { margin-bottom: 0; }
+.callout ol, .callout ul { margin: 6px 0 0; }
+
+/* Diagrams */
+.legend { list-style: none; padding: 0; margin: 8px 0 12px; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--secondary); }
+.legend li { margin: 0; }
+.swatch { display: inline-block; width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid; vertical-align: -2px; margin-right: 6px; }
+.swatch-added { background: var(--added-fill); border-color: var(--added); }
+.swatch-changed { background: var(--changed-fill); border-color: var(--changed); }
+.swatch-removed { background: var(--removed-fill); border-color: var(--removed); border-style: dashed; }
+.swatch-moved { background: var(--moved-fill); border-color: var(--moved); }
+.swatch-kept { background: var(--kept-fill); border-color: var(--kept); }
+.figure { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--separator); border-radius: 12px; padding: 12px; margin: 12px 0; }
+.figure svg { display: block; width: 100%; min-width: 760px; height: auto; }
+.figure-narrow svg { min-width: 0; max-width: 640px; margin: 0 auto; }
+.figure-caption { font-size: 13px; color: var(--secondary); margin-top: 8px; }
+svg text { font: 12px ui-monospace, "SF Mono", Menlo, monospace; fill: var(--foreground); }
+svg .group-label { font-size: 13px; font-weight: 700; }
+svg .caption { font-size: 10.5px; fill: var(--secondary); }
+svg .strike { text-decoration: line-through; }
+svg .group { fill: none; stroke: var(--separator); stroke-width: 1.5; stroke-dasharray: 5 4; }
+svg .box-added { fill: var(--added-fill); stroke: var(--added); stroke-width: 1.5; }
+svg .box-changed { fill: var(--changed-fill); stroke: var(--changed); stroke-width: 1.5; }
+svg .box-removed { fill: var(--removed-fill); stroke: var(--removed); stroke-width: 1.5; stroke-dasharray: 4 3; }
+svg .box-moved { fill: var(--moved-fill); stroke: var(--moved); stroke-width: 1.5; }
+svg .box-kept { fill: var(--kept-fill); stroke: var(--kept); stroke-width: 1.2; }
+svg .arrow { fill: none; stroke: var(--secondary); stroke-width: 1.4; marker-end: url(#arrowhead); }
+svg .arrow-weak { stroke-dasharray: 4 3; }
+svg .arrow-removed { stroke: var(--removed); stroke-dasharray: 4 3; }
+svg .arrowhead { fill: var(--secondary); }
+
+/* Tables */
+.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 10px 0; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th, td { border: 1px solid var(--separator); padding: 7px 9px; text-align: left; vertical-align: top; }
+th { background: var(--panel); font-weight: 600; }
+.numeric { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tag { display: inline-block; white-space: nowrap; padding: 0 7px; border-radius: 5px; font-size: 12px; font-weight: 600; color: var(--kept); background: var(--kept-fill); }
+.tag-added { color: var(--added); background: var(--added-fill); }
+.tag-changed { color: var(--changed); background: var(--changed-fill); }
+.tag-removed { color: var(--removed); background: var(--removed-fill); }
+.tag-moved { color: var(--moved); background: var(--moved-fill); }
+
+/* Collapsible sections */
+details { border: 1px solid var(--separator); border-radius: 12px; margin: 12px 0; overflow: hidden; }
+summary { cursor: pointer; list-style: none; padding: 11px 16px; font-weight: 600; background: var(--panel); }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: "›"; display: inline-block; width: 1em; color: var(--secondary); -webkit-transition: -webkit-transform 0.15s; transition: transform 0.15s; }
+details[open] > summary::before { -webkit-transform: rotate(90deg); transform: rotate(90deg); }
+details[open] > summary { border-bottom: 1px solid var(--separator); }
+.details-body { padding: 4px 16px 12px; }
+
+@media (max-width: 640px) {
+  .page { padding: 20px 16px 56px; }
+  h1 { font-size: 23px; }
+}
+
+/* ===== Page-specific styles (only for elements the shared style lacks, e.g. UI mockups) ===== */
+</style>
+</head>
+<body>
+<svg class="svg-definitions" aria-hidden="true" focusable="false">
+  <defs><marker id="arrowhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrowhead" d="M 0 0 L 10 5 L 0 10 z"/></marker></defs>
+</svg>
+<div class="page">
+
+<header class="doc-header">
+  <p class="eyebrow"><span class="crumb">MachOObjCSection</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
+  <h1><span class="proposal-number">Draft</span> 合并头文件里 struct 与 union 类型的 ivar 逐字段标注变化</h1>
+  <dl class="meta">
+    <div><dt>状态</dt><dd><span class="status status-in-progress">In Progress</span></dd></div>
+    <div><dt>最后更新</dt><dd>2026-12-06</dd></div>
+    <div><dt>项目类型</dt><dd>库</dd></div>
+    <div><dt>原文</dt><dd><code>draft-objc-evolution-ivar-field-annotations.md</code></dd></div>
+  </dl>
+</header>
+
+<nav class="toc" aria-label="目录">
+  <ol>
+    <li><a href="#summary">摘要</a></li>
+    <li><a href="#decide">要你定</a></li>
+    <li><a href="#architecture">架构图</a></li>
+    <li><a href="#map">改动地图</a></li>
+    <li><a href="#proposal">提议方案</a></li>
+    <li><a href="#design">详细设计</a></li>
+    <li><a href="#research">调研</a></li>
+    <li><a href="#alternatives">替代方案</a></li>
+    <li><a href="#impact">影响</a></li>
+    <li><a href="#steps">落地步骤</a></li>
+    <li><a href="#log">决策日志</a></li>
+  </ol>
+</nav>
+
+<main class="content">
+
+<section id="summary">
+  <h2>摘要</h2>
+  <p><code>ObjCEvolutionInterfaceBuilder</code> 合并出的头文件里，类型是内联展开的 struct 或 union 的 ivar（典型是 <code>struct { int _hidden : 1; … } _flags;</code> 这样的位域标志字）一旦变了，整个 struct 被压成一行，新旧两边并排写在 struct 第一行的注释里，看不出到底是哪一个位域变了。</p>
+  <p>本案把变化下放到字段：字段按名字跨版本对应，各有存在位图，新增、删除、修改各标在字段那一行，删掉的字段留在它最后出现的位置；struct 第一行只留 ivar 自己的位图、增删与搬迁，修改只写不带两边的 <code>modified in X</code>。嵌套的、字段有名字的 struct 递归同样处理。外壳在各版本不同、或字段全无名字时，照旧整体标注。只改合并头文件，<code>ObjCAPIEvolution</code>、lineage 报告和 JSON 都不变。</p>
+<pre><code>    <span class="token-keyword">struct</span> <span class="token-type">__cbcFlags</span> {                       <span class="token-comment">// [●●●] modified in 13.0</span>
+        <span class="token-keyword">int</span> synchronizingSelection : <span class="token-number">1</span>;
+        <span class="token-keyword">int</span> _needsUpdatedTextInsets : <span class="token-number">1</span>;      <span class="token-comment">// [○○●] added in 13.0</span>
+        <span class="token-keyword">int</span> reserved : <span class="token-number">8</span>;                     <span class="token-comment">// [●●●] modified in 13.0: int reserved : 9; → int reserved : 8;</span>
+        <span class="token-keyword">int</span> visibleItems : <span class="token-number">16</span>;
+    } _cbcFlags;</code></pre>
+</section>
+
+<section id="decide">
+  <h2>要你定</h2>
+  <div class="callout">
+    <p class="callout-title">实现已按批准完成，剩一个超出批准范围的后续项</p>
+    <ol>
+      <li>外壳变了的 struct（多数是 12.0 的类型编码去掉了 struct 标签名，51 版里约 12 个）现在整条历史都退回整体标注。要不要改成外壳变化只在 struct 行写外壳的两边、字段照常逐个比较？</li>
+    </ol>
+  </div>
+</section>
+
+<section id="architecture">
+  <h2>架构图</h2>
+  <ul class="legend">
+    <li><i class="swatch swatch-added"></i>新增</li>
+    <li><i class="swatch swatch-changed"></i>修改</li>
+    <li><i class="swatch swatch-kept"></i>不变</li>
+  </ul>
+  <div class="figure">
+  <svg viewBox="0 0 1000 330" role="img" aria-label="What changed in ObjCInterface">
+    <rect class="group" x="10" y="10" width="980" height="310" rx="10"/>
+    <text class="group-label" x="22" y="30">ObjCInterface</text>
+    <rect class="box-changed" x="30" y="45" width="280" height="50" rx="6"/><text x="40" y="65">ObjCEvolutionInterfaceBuilder</text><text class="caption" x="40" y="83">recordMembers: ivars → recordIvar</text>
+    <rect class="box-changed" x="30" y="125" width="280" height="64" rx="6"/><text x="40" y="145">ObjCEvolutionContainerRenderings</text><text class="caption" x="40" y="163">+ recordIvar, generation(of:atVersion:)</text><text class="caption" x="40" y="178">generation + aggregate</text>
+    <rect class="box-added" x="360" y="125" width="290" height="64" rx="6"/><text x="370" y="145">ObjCEvolutionAggregateLines</text><text class="caption" x="370" y="163">opening line, fields, closing line</text><text class="caption" x="370" y="178">ObjCEvolutionFieldLines (key, lines, nested)</text>
+    <rect class="box-changed" x="30" y="225" width="280" height="64" rx="6"/><text x="40" y="245">ObjCEvolutionContainerAssembler</text><text class="caption" x="40" y="263">memberLines → fieldTrackedLines</text><text class="caption" x="40" y="278">ivar line: modified without sides</text>
+    <rect class="box-added" x="360" y="225" width="290" height="64" rx="6"/><text x="370" y="245">ObjCEvolutionFieldMerging</text><text class="caption" x="370" y="263">merged order, per-field presence + events</text><text class="caption" x="370" y="278">nested struct → recurse</text>
+    <rect class="box-kept" x="700" y="225" width="270" height="64" rx="6"/><text x="710" y="245">ObjCEvolutionMarking</text><text class="caption" x="710" y="263">renderBlock (unchanged)</text><text class="caption" x="710" y="278">+ singleLine(text:)</text>
+    <rect class="box-kept" x="700" y="125" width="270" height="64" rx="6"/><text x="710" y="145">ObjCEvolutionMemberLayout</text><text class="caption" x="710" y="163">interleaving&lt;Key: Hashable&gt;</text>
+    <path class="arrow" d="M 170 95 L 170 125"/>
+    <path class="arrow" d="M 310 157 L 360 157"/>
+    <path class="arrow" d="M 170 189 L 170 225"/>
+    <path class="arrow" d="M 310 257 L 360 257"/>
+    <path class="arrow" d="M 650 257 L 700 257"/>
+    <path class="arrow arrow-weak" d="M 650 240 L 700 175"/>
+  </svg>
+  </div>
+  <p class="figure-caption">记录一代新渲染时顺带切分；组装时，渲染变过、每个在场版本都切得开且外壳相同的 ivar 走字段合并，其余照 0015。</p>
+</section>
+
+<section id="map">
+  <h2>改动地图</h2>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>文件 / 类型</th><th>动作</th><th>改什么</th><th>为什么</th><th>步骤</th></tr></thead>
+    <tbody>
+      <tr><td><code>Internal/ObjCEvolutionFieldTracking.swift</code> · <code>ObjCEvolutionAggregateLines</code>、<code>ObjCEvolutionFieldLines</code></td><td><span class="tag tag-added">新增</span></td><td>一代 ivar 渲染切成外壳 + 字段段落，及切分工厂</td><td>字段级比较需要结构，渲染只存了字符串</td><td class="numeric">1</td></tr>
+      <tr><td>同上 · <code>ObjCEvolutionFieldMerging</code></td><td><span class="tag tag-added">新增</span></td><td>跨版本合并字段：顺序、位图、事件、嵌套递归</td><td>字段级的标注逻辑</td><td class="numeric">2</td></tr>
+      <tr><td><code>Internal/ObjCEvolutionContainerLayout.swift</code> · <code>ObjCEvolutionRenderedGeneration</code></td><td><span class="tag tag-changed">修改</span></td><td>多存一份可选的切分结果</td><td>每一代的切分</td><td class="numeric">1</td></tr>
+      <tr><td>同上 · <code>ObjCEvolutionContainerRenderings</code></td><td><span class="tag tag-changed">修改</span></td><td><code>recordIvar</code>、<code>generation(of:atVersion:)</code>、<code>generationCount(of:)</code></td><td>记录与取用切分结果</td><td class="numeric">1</td></tr>
+      <tr><td>同上 · <code>ObjCEvolutionMemberLayout.interleaving</code></td><td><span class="tag tag-changed">修改</span></td><td>泛化成 <code>&lt;Key: Hashable&gt;</code></td><td>字段顺序复用同一规则</td><td class="numeric">2</td></tr>
+      <tr><td>同上 · <code>ObjCEvolutionContainerAssembler</code></td><td><span class="tag tag-changed">修改</span></td><td><code>fieldTrackedLines</code>；struct 行的 <code>modified</code> 不写两边</td><td>接入</td><td class="numeric">2</td></tr>
+      <tr><td><code>Internal/ObjCEvolutionMarking.swift</code></td><td><span class="tag tag-changed">修改</span></td><td><code>singleLine(text:)</code></td><td>字段两边压成一行</td><td class="numeric">2</td></tr>
+      <tr><td><code>ObjCEvolutionInterfaceBuilder.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>ivar 改调 <code>recordIvar</code>；公开文档注释补字段标注</td><td>接入</td><td class="numeric">1</td></tr>
+      <tr><td><code>Tests/ObjCInterfaceTests/ObjCEvolutionIvarFieldTests.swift</code></td><td><span class="tag tag-added">新增</span></td><td>手造类型编码跑通记录 → 演进 → 组装 → 成文，15 个测试</td><td>主要的行为测试，不依赖归档 cache</td><td class="numeric">1、2</td></tr>
+      <tr><td><code>Tests/ObjCInterfaceTests/ObjCEvolutionInterfaceArchivedCacheTests.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>计数测试只数字段行以外的标注；<code>NSComboBoxCell</code> 的真实例子</td><td>0015 的不变式与真实数据</td><td class="numeric">3</td></tr>
+      <tr><td><code>Documentations/Guides/ObjCSectionCommandLine.md</code>、<code>Documentations/Glossary.md</code></td><td><span class="tag tag-changed">修改</span></td><td>补字段标注的契约；术语定义注明例外</td><td>调用方看不出来的契约</td><td class="numeric">4</td></tr>
+      <tr><td>两份 README</td><td><span class="tag tag-changed">修改</span></td><td>登记本案</td><td>索引</td><td class="numeric">0</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="proposal">
+  <h2>提议方案</h2>
+  <ul>
+    <li><strong>触发</strong>：ivar 的渲染在轴上变过（不止一代），每个在场版本都切得开，外壳文字都相同。</li>
+    <li><strong>struct 行</strong>：ivar 自己的位图；增删与搬迁照旧；<code>modified</code> 只写版本，不写两边。每条 lineage 仍恰好一条标注。</li>
+    <li><strong>字段</strong>：按名字对应（无名字段按无名字段里的序号）；顺序取最新版本，删掉的插回最后出现的位置；位图 = ivar 在场且有该字段；只在 ivar 两次在场之间比较，不重复 ivar 的增删。</li>
+    <li><strong>嵌套</strong>：字段有名字、外壳各版相同的嵌套 struct 递归；否则作为一个字段整体比较。</li>
+    <li><strong>保持现状</strong>：外壳在某两版之间变了，或某一层字段全无名字。</li>
+  </ul>
+  <h3>非目标</h3>
+  <ul>
+    <li>不改 <code>ObjCAPIEvolution</code>、lineage 报告与 JSON。</li>
+    <li>不改 C struct / union 定义那一节；不给 ivar 或字段写可用性宏。</li>
+    <li>不改直接声明为位域的 ivar（它们本来就逐个标注）；不做字段全无名字时的按位置比较。</li>
+  </ul>
+</section>
+
+<section id="design">
+  <h2>详细设计</h2>
+  <details>
+    <summary>切分：ObjCEvolutionAggregateLines</summary>
+    <div class="details-body">
+<pre><code><span class="token-keyword">struct</span> <span class="token-type">ObjCEvolutionAggregateLines</span>: <span class="token-type">Sendable</span> {
+    <span class="token-keyword">let</span> openingLine: <span class="token-type">SemanticString</span>      <span class="token-comment">// `struct {`</span>
+    <span class="token-keyword">let</span> fields: [<span class="token-type">ObjCEvolutionFieldLines</span>]
+    <span class="token-keyword">let</span> closingLine: <span class="token-type">SemanticString</span>      <span class="token-comment">// `} _flags;`</span>
+    <span class="token-keyword">func</span> hasSameShell(as other: <span class="token-type">ObjCEvolutionAggregateLines</span>) -&gt; <span class="token-type">Bool</span>
+    <span class="token-keyword">static func</span> make&lt;MachO: <span class="token-type">ObjCMetadataSource</span>&gt;(rendering: <span class="token-type">SemanticString</span>, type: <span class="token-type">ObjCType</span>?, context: <span class="token-type">ObjCRenderingContext</span>&lt;MachO&gt;) -&gt; <span class="token-type">ObjCEvolutionAggregateLines</span>?
+}
+<span class="token-keyword">struct</span> <span class="token-type">ObjCEvolutionFieldLines</span>: <span class="token-type">Sendable</span> {
+    <span class="token-keyword">let</span> key: <span class="token-type">String</span>                     <span class="token-comment">// name, or #0, #1, … for unnamed fields</span>
+    <span class="token-keyword">let</span> lines: [<span class="token-type">SemanticString</span>]
+    <span class="token-keyword">let</span> aggregate: <span class="token-type">ObjCEvolutionAggregateLines</span>?
+}</code></pre>
+      <p>逐个字段用 <code>ObjCField.semanticString(fallbackName:level:context:)</code> 单独渲染得到行数，<code>1 + Σ行数 + 1</code> 等于整体行数、每段第一行去掉缩进后与单独渲染一致才切；类型经数组、指针、修饰符剥到 struct / union。一层里没有有名字的字段或有重名就不切。</p>
+    </div>
+  </details>
+  <details>
+    <summary>合并：ObjCEvolutionFieldMerging</summary>
+    <div class="details-body">
+      <ol>
+        <li>合并 key：从最新版本往前 <code>interleaving(order, into: merged)</code>。</li>
+        <li>每个 key 的位图：该版本外层在场且有这个字段。</li>
+        <li>事件：外层在场的版本与上一个外层在场的版本比较——无 → 有为 <code>added</code>，有 → 无为 <code>removed</code>，文字不同为 <code>modified</code>。</li>
+        <li>嵌套：每个在场版本都切得开且外壳与最新的相同 → 递归，字段行的 <code>modified</code> 不写两边；否则两边是 <code>singleLine(text:)</code> 压成的字段文字。</li>
+        <li>字段行首空格换算成 <code>indentLevel</code>，超宽的标注换行时落在比字段深一级的位置。</li>
+      </ol>
+      <p>字段标注让块内对齐列右移（上限仍是 72 列），同一个类里其他成员的标注也一起移过去。</p>
+    </div>
+  </details>
+</section>
+
+<section id="research">
+  <h2>调研</h2>
+  <details>
+    <summary>动机与查证过的事实</summary>
+    <div class="details-body">
+      <ul>
+        <li>51 个版本的 AppKit image 组合并头文件里，带标注的 struct / union ivar 173 个，其中 129 个带 <code>modified</code>，96 个含位域，57 个改过不止一次；<code>NSApplication</code> 的 <code>_appFlags</code> 一行注释里重复了 31 个位域两遍。</li>
+        <li>标注只挂成员第 0 行（<code>memberLines</code>），<code>modified</code> 两边由 <code>singleLine</code> 压成一行；渲染只存字符串，没有结构。</li>
+        <li>ivar 的比较单位是整个 ivar（名字为 identity、类型编码为 payload），lineage 不知道字段。</li>
+        <li>合并头文件只展开匿名 struct 与本镜像没有独立定义的有名字 struct，所以同一个 struct 可能一会儿展开、一会儿按名字引用。</li>
+        <li>三版 AppKit（11.0.1 / 12.0.1 / 13.0）里 41 个带 <code>modified</code> 的 struct ivar，7 个仍整体标注：5 个外壳变了（12.0.1 去掉标签名），2 个字段全无名字。51 版粗算约 106 / 129 逐字段标注。</li>
+      </ul>
+    </div>
+  </details>
+</section>
+
+<section id="alternatives">
+  <h2>替代方案</h2>
+  <details>
+    <summary>5 条</summary>
+    <div class="details-body">
+      <ul>
+        <li><strong>struct 行完全不写 <code>modified</code></strong>：会破坏「每条 lineage 恰好一条标注」，也看不出 struct 哪几版变过。</li>
+        <li><strong>只处理含位域的 struct</strong>：机制相同，限定反而多一条判断；用户选了所有有名字的字段。</li>
+        <li><strong>在 lineage 层把 struct 拆成字段 lineage</strong>：报告、JSON、breaking 判定与 ivar identity 都要跟着变，没必要。</li>
+        <li><strong>从渲染文本解析字段名</strong>：名字夹在类型、位宽、函数指针注释里，容易错；结构本来就在 <code>ObjCType</code> 里。</li>
+        <li><strong>字段全无名字时按位置比较</strong>：插一个字段后面全错位，假的 modified 比整体比较更糟。</li>
+      </ul>
+    </div>
+  </details>
+</section>
+
+<section id="impact">
+  <h2>影响</h2>
+  <ul>
+    <li><strong>源码兼容性</strong>：纯新增，只改 <code>internal</code> 类型与合并头文件的文字。</li>
+    <li><strong>ABI</strong>：不适用，SPM 源码分发。</li>
+    <li><strong>下游</strong>：MachOSwiftSection 的 <code>swift-section objc evolution --interface</code> 在本库发版、抬依赖下限后跟着变；它的 agent 插件 skill 不用改。RuntimeViewer 不受影响。</li>
+    <li><strong>文档</strong>：使用指南补一条，术语表改一句。</li>
+  </ul>
+</section>
+
+<section id="steps">
+  <h2>落地步骤</h2>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>步骤</th><th>内容</th><th>验收与证据</th></tr></thead>
+    <tbody>
+      <tr><td class="numeric">0</td><td>登记提案</td><td>两份索引各一处命中</td></tr>
+      <tr><td class="numeric">1</td><td>切分与记录</td><td>先编译失败（缺 <code>ObjCEvolutionAggregateLines</code>、<code>recordIvar</code>），实现后通过</td></tr>
+      <tr><td class="numeric">2</td><td>字段合并与接入</td><td><code>ObjCEvolutionIvarFieldTests</code> 15 个测试通过</td></tr>
+      <tr><td class="numeric">3</td><td>真实数据</td><td>计数测试先变红再改；<code>ObjCInterfaceTests</code> 96 个通过；三版 AppKit A/B：代码行只多 96 行被删字段，标注变化全在 struct ivar 块内（1 行对齐列右移）</td></tr>
+      <tr><td class="numeric">4</td><td>文档</td><td>使用指南、术语表、公开文档注释</td></tr>
+      <tr><td class="numeric">C1</td><td>全量测试</td><td>只有 <code>ObjectiveCSymbolLanguageTests</code> 的一条失败，<code>next</code> 上同样失败，与本案无关</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="log">
+  <h2>决策日志</h2>
+  <details>
+    <summary>7 条，最近一条：实现完成，本地合进 next</summary>
+    <div class="details-body">
+      <div class="table-wrap">
+      <table>
+        <thead><tr><th>日期</th><th>变更</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td class="numeric">2026-12-06</td><td>Created as Draft</td><td>struct ivar 的 modified 把整个 struct 压成一行，看不出哪个位域变了</td></tr>
+          <tr><td class="numeric">2026-12-06</td><td>范围：所有有名字的字段</td><td>用户选定：机制相同，不含位域的 33 处同样受益</td></tr>
+          <tr><td class="numeric">2026-12-06</td><td>Accepted → In Progress</td><td>用户批准按轻量档开工，本地合进 next，不推送、不发版</td></tr>
+          <tr><td class="numeric">2026-12-06</td><td>struct 行保留不带两边的 modified</td><td>自行决定：保住「每条 lineage 恰好一条标注」；用户可以推翻</td></tr>
+          <tr><td class="numeric">2026-12-06</td><td>触发条件改为「渲染不止一代」</td><td>ivar 删掉又加回时 lineage 没有 modified，字段变化也该标</td></tr>
+          <tr><td class="numeric">2026-12-06</td><td>后续项：外壳变化时仍逐字段</td><td>51 版里约 12 个 struct 因外壳变化退回整体标注，留给用户决定</td></tr>
+          <tr><td class="numeric">2026-12-06</td><td>实现完成，本地合进 next</td><td>编号与 Implemented 留到正式收尾</td></tr>
+        </tbody>
+      </table>
+      </div>
+    </div>
+  </details>
+</section>
+
+</main>
+</div>
+</body>
+</html>
