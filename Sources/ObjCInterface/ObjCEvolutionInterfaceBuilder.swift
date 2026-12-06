@@ -86,10 +86,11 @@ public struct ObjCEvolutionInterfaceImage<MachO: ObjCMetadataSource> {
 /// fields, matched by name across the versions, carry annotations of their
 /// own — `// [○●●] added in 13.0` on the field that appeared, the field's two
 /// sides on one that changed — and the ivar's line names the versions it
-/// changed in without the two sides. These field annotations are compared
-/// from the renderings and state no lineage. An ivar whose struct opens or
-/// closes differently in some version, or whose fields are all unnamed, is
-/// annotated whole.
+/// changed in, with the two shells (`struct __flags { … } _flags; →
+/// struct { … } _flags;`) where the struct opens or closes differently. These
+/// field annotations are compared from the renderings and state no lineage.
+/// An ivar that is no expanded struct in some version, or whose fields are
+/// all unnamed, is annotated whole.
 ///
 /// Declarations render with `ObjCGenerationOptions.default` — no member
 /// stripped, no comment added — since a stripped member would have no line to

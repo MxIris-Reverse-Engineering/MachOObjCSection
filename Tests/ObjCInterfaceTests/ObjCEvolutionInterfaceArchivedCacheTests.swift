@@ -115,6 +115,20 @@ struct ObjCEvolutionInterfaceArchivedCacheTests {
         #expect(block.filter { $0.contains("// [") }.count == 3)
     }
 
+    /// From macOS 12 the encoding of NSScroller's `sFlags` no longer names
+    /// its struct, `_sFlags`; not one of its bit fields changed.
+    @Test("A struct whose encoding dropped its name states the two shells on its line, and its unchanged fields carry nothing")
+    func structNameDroppedFromTheEncoding() async throws {
+        let lines = try await Self.lines()
+        let structLineIndex = try #require(lines.firstIndex { line in
+            line.hasPrefix("    struct {") && line.hasSuffix("// [●●●] modified in 12.0.1: struct _sFlags { … } sFlags; → struct { … } sFlags;")
+        })
+        let closingLineIndex = try #require(lines[structLineIndex...].firstIndex(of: "    } sFlags;"))
+        let fieldLines = lines[(structLineIndex + 1) ..< closingLineIndex]
+        #expect(fieldLines.first == "        int isHoriz : 1;")
+        #expect(fieldLines.allSatisfy { !$0.contains("// [") })
+    }
+
     @Test("A removed declaration keeps its line, and only a whole lifecycle gets a macro")
     func removedDeclarationsStay() async throws {
         let lines = try await Self.lines()

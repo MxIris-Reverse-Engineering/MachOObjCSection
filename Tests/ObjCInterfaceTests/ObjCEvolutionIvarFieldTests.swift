@@ -204,14 +204,68 @@ struct ObjCEvolutionIvarFieldTests {
         ])
     }
 
-    @Test("An ivar whose struct shell changes keeps the whole-ivar annotation")
-    func aChangedShellKeepsTheWholeIvarAnnotation() throws {
+    @Test("A struct that changed its name states the old and new shell on its line, and its fields stay tracked one by one")
+    func aChangedShellIsStatedOnTheStructLine() throws {
         let block = try Self.ivarBlock(of: Self.mergedLines([
             [(name: "_value", typeEncoding: #"{Old="_a"i}"#)],
             [(name: "_value", typeEncoding: #"{New="_a"i"_b"i}"#)],
         ]))
+        #expect(block.code == [
+            "    struct New {",
+            "        int _a;",
+            "        int _b;",
+            "    } _value;",
+        ])
         #expect(block.annotations == [
-            "    struct New {": "// [●●] modified in 2.0: struct Old { int _a; } _value; → struct New { int _a; int _b; } _value;",
+            "    struct New {": "// [●●] modified in 2.0: struct Old { … } _value; → struct New { … } _value;",
+            "        int _b;": "// [○●] added in 2.0",
+        ])
+    }
+
+    @Test("A shell that changed while every field stayed is all the struct line says")
+    func aChangedShellAloneAnnotatesNoField() throws {
+        let block = try Self.ivarBlock(of: Self.mergedLines([
+            [(name: "_flags", typeEncoding: #"{__flags="_a"b1"_b"b1}"#)],
+            [(name: "_flags", typeEncoding: #"{?="_a"b1"_b"b1}"#)],
+        ]))
+        #expect(block.annotations == [
+            "    struct {": "// [●●] modified in 2.0: struct __flags { … } _flags; → struct { … } _flags;",
+        ])
+    }
+
+    @Test("A declarator that changed is part of the shell")
+    func aChangedDeclaratorIsPartOfTheShell() throws {
+        let block = try Self.ivarBlock(of: Self.mergedLines([
+            [(name: "_tables", typeEncoding: #"[2{?="_a"i}]"#)],
+            [(name: "_tables", typeEncoding: #"[3{?="_a"i"_b"i}]"#)],
+        ]))
+        #expect(block.annotations == [
+            "    struct {": "// [●●] modified in 2.0: struct { … } _tables[2]; → struct { … } _tables[3];",
+            "        int _b;": "// [○●] added in 2.0",
+        ])
+    }
+
+    @Test("A nested struct that changed its name states its shell on its own line")
+    func aNestedShellChangeIsStatedOnTheNestedLine() throws {
+        let block = try Self.ivarBlock(of: Self.mergedLines([
+            [(name: "_table", typeEncoding: #"{?="count"i"inner"{A="_x"i}}"#)],
+            [(name: "_table", typeEncoding: #"{?="count"i"inner"{B="_x"i"_y"i}}"#)],
+        ]))
+        #expect(block.annotations == [
+            "    struct {": "// [●●] modified in 2.0",
+            "        struct B {": "// [●●] modified in 2.0: struct A { … } inner; → struct B { … } inner;",
+            "            int _y;": "// [○●] added in 2.0",
+        ])
+    }
+
+    @Test("An ivar that is an expanded struct in one version and not in another keeps the whole-ivar annotation")
+    func anIvarThatStopsExpandingKeepsTheWholeIvarAnnotation() throws {
+        let block = try Self.ivarBlock(of: Self.mergedLines([
+            [(name: "_value", typeEncoding: #"{?="_a"i}"#)],
+            [(name: "_value", typeEncoding: "q")],
+        ]))
+        #expect(block.annotations == [
+            "    long long _value;": "// [●●] modified in 2.0: struct { int _a; } _value; → long long _value;",
         ])
     }
 

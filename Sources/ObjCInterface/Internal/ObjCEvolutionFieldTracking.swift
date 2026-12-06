@@ -26,6 +26,20 @@ struct ObjCEvolutionAggregateLines: Sendable {
         openingLine.string == other.openingLine.string && closingLine.string == other.closingLine.string
     }
 
+    /// The opening and closing lines around an ellipsis,
+    /// `struct __flags { … } _flags;`: one side of a change to the shell,
+    /// whose fields the field lines state.
+    var shellText: String {
+        ObjCEvolutionMarking.singleLine(openingLine) + " … " + ObjCEvolutionMarking.singleLine(closingLine)
+    }
+
+    /// The change from `older` to `newer` as the line opening the struct
+    /// states it: the two shells when they differ, else just where it
+    /// changed, since the fields state what.
+    static func openingChange(from older: ObjCEvolutionAggregateLines, to newer: ObjCEvolutionAggregateLines) -> ObjCEvolutionAnnotation.Event.Change {
+        newer.hasSameShell(as: older) ? .modified(old: nil, new: nil) : .modified(old: older.shellText, new: newer.shellText)
+    }
+
     /// `rendering`, an ivar's, split at the fields of the struct or union its
     /// type leads to through arrays, pointers and modifiers; `nil` when the
     /// rendering does not expand one, when no field of it has a name, when
@@ -144,10 +158,14 @@ struct ObjCEvolutionFieldLines: Sendable {
 /// events compare each version the enclosing struct is present in with the
 /// one before that it was present in: the field's own changes, never the
 /// enclosing struct's arrival or departure, which its own line states.
+///
+/// The lines that open and close the struct are the newest version's. Where
+/// a version opens or closes it differently — a struct name the encoding
+/// dropped, another array dimension — the opening line states the two
+/// shells (``ObjCEvolutionAggregateLines/openingChange(from:to:)``) and the
+/// fields are compared all the same.
 enum ObjCEvolutionFieldMerging {
-    /// The aggregate's lines, or `nil` when some version that has it does not
-    /// open and close it as the newest one does — then the fields cannot be
-    /// told apart from the shell, and the caller annotates the ivar whole.
+    /// The aggregate's lines, or `nil` when no version has it.
     ///
     /// - Parameters:
     ///   - aggregatesByVersion: The aggregate in each version; `nil` where
@@ -162,9 +180,7 @@ enum ObjCEvolutionFieldMerging {
         openingAnnotation: ObjCEvolutionAnnotation?,
         openingIndentLevel: Int
     ) -> [ObjCEvolutionLine]? {
-        guard let newestAggregate = aggregatesByVersion.last(where: { $0 != nil }) ?? nil,
-              aggregatesByVersion.allSatisfy({ $0?.hasSameShell(as: newestAggregate) ?? true })
-        else { return nil }
+        guard let newestAggregate = aggregatesByVersion.last(where: { $0 != nil }) ?? nil else { return nil }
 
         var mergedKeys: [String] = []
         for aggregate in aggregatesByVersion.reversed() {
@@ -189,20 +205,17 @@ enum ObjCEvolutionFieldMerging {
     }
 
     /// One field's lines: its own annotation on the first, and, for a nested
-    /// struct or union that splits alike in every version having it, each of
-    /// its fields annotated in turn.
+    /// struct or union that splits in every version having it, each of its
+    /// fields annotated in turn.
     private static func fieldLines(
         _ fieldsByVersion: [ObjCEvolutionFieldLines?],
         enclosingPresence: [Bool]
     ) -> [ObjCEvolutionLine] {
         guard let newestField = fieldsByVersion.last(where: { $0 != nil }) ?? nil else { return [] }
         let nestedAggregatesByVersion = fieldsByVersion.map { $0?.aggregate }
-        let tracksNestedFields = newestField.aggregate.map { newestNestedAggregate in
-            fieldsByVersion.indices.allSatisfy { versionIndex in
-                guard fieldsByVersion[versionIndex] != nil else { return true }
-                return nestedAggregatesByVersion[versionIndex]?.hasSameShell(as: newestNestedAggregate) ?? false
-            }
-        } ?? false
+        let tracksNestedFields = fieldsByVersion.indices.allSatisfy { versionIndex in
+            fieldsByVersion[versionIndex] == nil || nestedAggregatesByVersion[versionIndex] != nil
+        }
 
         var events: [ObjCEvolutionAnnotation.Event] = []
         var previousVersionIndex: Int?
@@ -217,11 +230,14 @@ enum ObjCEvolutionFieldMerging {
                     events.append(ObjCEvolutionAnnotation.Event(versionIndex: versionIndex, change: .removed))
                 case (.some(let oldField), .some(let newField)) where oldField.text != newField.text:
                     // A nested struct tracked field by field states its
-                    // changes on its fields; its own line keeps only where
-                    // it changed.
-                    let change: ObjCEvolutionAnnotation.Event.Change = tracksNestedFields
-                        ? .modified(old: nil, new: nil)
-                        : .modified(old: ObjCEvolutionMarking.singleLine(text: oldField.text), new: ObjCEvolutionMarking.singleLine(text: newField.text))
+                    // changes on its fields; its own line keeps where it
+                    // changed, and its shells when they differ.
+                    let change: ObjCEvolutionAnnotation.Event.Change
+                    if tracksNestedFields, let oldAggregate = oldField.aggregate, let newAggregate = newField.aggregate {
+                        change = ObjCEvolutionAggregateLines.openingChange(from: oldAggregate, to: newAggregate)
+                    } else {
+                        change = .modified(old: ObjCEvolutionMarking.singleLine(text: oldField.text), new: ObjCEvolutionMarking.singleLine(text: newField.text))
+                    }
                     events.append(ObjCEvolutionAnnotation.Event(versionIndex: versionIndex, change: change))
                 case (.some, .some):
                     break
