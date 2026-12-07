@@ -91,8 +91,8 @@ final class DyldCacheImageLookup: @unchecked Sendable {
         if case let .some(indexedImage) = lock.withLock({ indexedImagesByHeaderIndex[index] }) {
             return indexedImage.flatMap { locatedImage($0, askedBy: cache) }
         }
-        let locatedImage = locate()
-        let indexedImage = locatedImage.map {
+        let foundImage = locate()
+        let indexedImage = foundImage.map {
             IndexedImage(cacheFilePath: $0.cache.url.path, image: CacheImage($0.value))
         }
         lock.withLock {
@@ -100,7 +100,7 @@ final class DyldCacheImageLookup: @unchecked Sendable {
                 indexedImagesByHeaderIndex[index] = .some(indexedImage)
             }
         }
-        return locatedImage
+        return foundImage
     }
 
     /// The cache's Objective-C header infos, read the first time they are
