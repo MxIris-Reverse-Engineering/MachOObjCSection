@@ -1,12 +1,12 @@
-# Draft - 合并头文件里 struct 与 union 类型的 ivar 逐字段标注变化
+# 0019 - 合并头文件里 struct 与 union 类型的 ivar 逐字段标注变化
 
-- **状态**: In Progress
+- **状态**: Implemented
 - **作者**: JH
 - **创建日期**: 2026-12-06
-- **最后更新**: 2026-12-06
+- **最后更新**: 2026-12-07
 - **所属愿景**: 无
 - **关联提案**: [0015](0015-objc-evolution-interface.md)（合并头文件本身，本案改其中「modified 的两边」一条的适用面）、[0016](0016-objc-evolution-image-groups.md)（image 组，本案不改搬家的写法）
-- **实现分支 / PR**: `feature/objc-evolution-ivar-field-annotations`（worktree `.worktrees/MachOObjCSection-EvolutionIvarFieldAnnotations`，从 `next` 切）
+- **实现分支 / PR**: `feature/objc-evolution-ivar-field-annotations`（worktree `.worktrees/MachOObjCSection-EvolutionIvarFieldAnnotations`，从 `next` 切），2026-12-07 合入 `next`
 - **配套文档**: 使用指南 [ObjCSectionCommandLine.md](../Guides/ObjCSectionCommandLine.md#库调用方把-n-个版本合并成一份带演进标注的头文件) 补一条；术语表 [evolution interface](../Glossary.md#evolution-interface演进合并头文件) 改一句
 - **网页版**: 同目录同名的 `.html`
 
@@ -301,3 +301,4 @@ C1. **检查点：全量测试** —— 依赖：步骤 1–5
 | 2026-12-06 | 后续项：外壳变化时仍逐字段 | 实测外壳变化多来自 12.0 的类型编码去掉 struct 标签名，51 版里约 12 个 struct ivar 因此整条历史退回整体标注。可以改成外壳变化只在 struct 行写外壳的两边、字段照常逐个比较；超出这次批准的范围，留给用户决定 |
 | 2026-12-06 | 实现完成，本地合进 `next` | 步骤 0–4 验收通过，检查点 C1 见落地步骤；按批准不推送、不发版，编号与 Implemented 留到正式收尾 |
 | 2026-12-06 | 外壳变化也逐字段；struct 行保留 `modified in X` | 用户看过第一版后选定：外壳变了的那一版在 struct 行写外壳两边（字段用 `…` 代替），字段照常逐个比较，嵌套 struct 同样；不再展开或字段全无名字的仍整体标注。struct 行不带两边的 `modified in X` 经用户确认保留。加为落地步骤 5 |
+| 2026-12-07 | 合入 `next`，取号 0019，状态改 Implemented，随 0.10.103 发布 | 用户看过本地合并后正式收尾。取号时 origin 上共享分支的最大编号是 0018。验证在 JH's Mac Studio Ultra 上，对 `git archive` 导出的 `next` 按提交的 `Package.resolved` 解析远端依赖，跑 CI 那组测试（`swift test --skip MachOObjCSectionTests`）：Xcode 26.6 起初编不过——同批发布的审计修复里，一个局部常量与同名方法撞名，Swift 6.3 把方法调用认成了这个常量；改名修复经用户批准单独提交后，Xcode 26.6 与 27.2 的构建与测试原始退出码都是 0，各 403 个测试。文档：使用指南与术语表已登记在头部「配套文档」；不另写实现说明，切分与合并的做法都在本提案的详细设计里；没有新术语。后续项：ivar 删掉又加回、两次外壳不同时，struct 行不写外壳的变化（详细设计已记）；MachOSwiftSection 把依赖下限抬到 0.10.103 后，`swift-section objc evolution --interface` 才用上逐字段标注 |

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Draft - 合并头文件里 struct 与 union 类型的 ivar 逐字段标注变化</title>
+<title>0019 - 合并头文件里 struct 与 union 类型的 ivar 逐字段标注变化</title>
 <style>
 /* Evolution proposal page, shared style (style A, "Apple documentation").
    Copy this whole <style> block verbatim. Page-specific rules, if any, go only
@@ -160,13 +160,13 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <div class="page">
 
 <header class="doc-header">
-  <p class="eyebrow"><span class="crumb">MachOObjCSection</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
-  <h1><span class="proposal-number">Draft</span> 合并头文件里 struct 与 union 类型的 ivar 逐字段标注变化</h1>
+  <p class="eyebrow"><span class="crumb">MachOObjCSection</span><span class="crumb">Evolutions</span><span class="crumb">0019</span></p>
+  <h1><span class="proposal-number">0019</span> 合并头文件里 struct 与 union 类型的 ivar 逐字段标注变化</h1>
   <dl class="meta">
-    <div><dt>状态</dt><dd><span class="status status-in-progress">In Progress</span></dd></div>
-    <div><dt>最后更新</dt><dd>2026-12-06</dd></div>
+    <div><dt>状态</dt><dd><span class="status status-implemented">Implemented</span></dd></div>
+    <div><dt>最后更新</dt><dd>2026-12-07</dd></div>
     <div><dt>项目类型</dt><dd>库</dd></div>
-    <div><dt>原文</dt><dd><code>draft-objc-evolution-ivar-field-annotations.md</code></dd></div>
+    <div><dt>原文</dt><dd><code>0019-objc-evolution-ivar-field-annotations.md</code></dd></div>
   </dl>
 </header>
 
@@ -376,7 +376,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <section id="log">
   <h2>决策日志</h2>
   <details>
-    <summary>8 条，最近一条：外壳变化也逐字段；struct 行保留 modified in X</summary>
+    <summary>9 条，最近一条：合入 next，取号 0019，随 0.10.103 发布</summary>
     <div class="details-body">
       <div class="table-wrap">
       <table>
@@ -390,6 +390,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
           <tr><td class="numeric">2026-12-06</td><td>后续项：外壳变化时仍逐字段</td><td>51 版里约 12 个 struct 因外壳变化退回整体标注，留给用户决定</td></tr>
           <tr><td class="numeric">2026-12-06</td><td>实现完成，本地合进 next</td><td>编号与 Implemented 留到正式收尾</td></tr>
           <tr><td class="numeric">2026-12-06</td><td>外壳变化也逐字段；struct 行保留 modified in X</td><td>用户看过第一版后选定，加为落地步骤 5</td></tr>
+          <tr><td class="numeric">2026-12-07</td><td>合入 next，取号 0019，Implemented，随 0.10.103 发布</td><td>Xcode 26.6 与 27.2 跑 CI 那组测试全过（同批审计修复的 Swift 6.3 撞名先改名修好）；不另写实现说明，没有新术语</td></tr>
         </tbody>
       </table>
       </div>
