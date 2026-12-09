@@ -3,7 +3,7 @@
 - **对应提案**: [0001](../Evolutions/0001-objc-rendering-and-indexing-downstreaming.md)
 - **后续订正**: [0005](../Evolutions/0005-adopt-frameworktoolbox-utilities.md) 推翻了 0001 关于
   Linux 与 FrameworkToolbox 的两条判断，本文相应两节已更新
-- **最后更新**: 2026-08-14
+- **最后更新**: 2026-12-09
 
 这份文档记录 0001 落地过程中那些**从代码本身看不出来**的决策：为什么某条看起来更简单的路走不通，
 以及哪些地方与提案的设想不一致。提案是决策快照，保持原貌；实际实现的偏差记在这里。
@@ -138,12 +138,13 @@ MachOSwiftSection 同时 import `MachOKitExtensions` 和 `FoundationToolbox`，�
 
 ## `ObjCIndexing` 的锁
 
-**现状（0005 之后）**：五个存储直接用 `FrameworkToolbox` 的 `@Mutex` 宏，
-`ObjCIndexing` 依赖 `SwiftStdlibToolbox`。
+**现状（0005 之后）**：索引器的存储直接用 `FrameworkToolbox` 的 `@Mutex` 宏，
+`ObjCIndexing` 依赖 `SwiftStdlibToolbox`。2026-12-09 起是八个：struct、union、导出状态、export index，
+以及类、补充类、协议、category 各一张记录表（见[索引只留记录，成员打印时才解析](#索引只留记录成员打印时才解析)）。
 
 ```swift
 @Mutex
-private var classes: [String: ObjCClassGroup] = [:]
+private var classRecords: [String: ObjCClassRecord] = [:]
 ```
 
 0001 当初判断这个宏「Apple-only 而本包支持 Linux」，自封了一份 `NSLock` 版
@@ -159,7 +160,7 @@ _modify {
 }
 ```
 
-只有 get/set 的版本里，`classes[name] = group` 会展开成 get → 改副本 → set，两次独立取锁，
+只有 get/set 的版本里，`classRecords[name] = record` 会展开成 get → 改副本 → set，两次独立取锁，
 中间敞开；有了 `_modify` 就是一次持锁的读-改-写。今天走查是单线程的所以看不出差别，
 但索引器是 `@unchecked Sendable` 且并行化写在 `eventHandler` 的文档里。
 
@@ -168,7 +169,7 @@ _modify {
 形状，没有嵌套 —— 加访问点时要守住这条。
 
 顺带订正 0001 的一句话：它说这个双份形状不能简化，因为有些地方直接 `_classes.withLock { … }`
-做读-改-写。**那些调用点是关系反向表，0003 已经整体移出本库**，现在 `_classes` 只被它自己的
+做读-改-写。**那些调用点是关系反向表，0003 已经整体移出本库**，现在每个存储只被它自己的
 访问器用到。
 
 ### 落地时撞到的一个坑
@@ -207,6 +208,61 @@ RuntimeViewer 侧在 `RuntimeObjCSection.makeEventHandler(forwardingTo:)` 里把
 phase 名去掉了 `ObjC` 前缀（`.indexingObjCSubclasses` → `.indexingSubclasses`）：库只索引 ObjC，
 不必再限定；而 RuntimeViewer 的 `RuntimeObjectsLoadingProgress.Phase` 横跨 ObjC 与 Swift 两半，
 保留前缀才不歧义。映射表在 `Core/ObjCIndexingEvent+LoadingProgress.swift`。
+
+## 索引只留记录，成员打印时才解析
+
+2026-12-09 起（RuntimeViewer 提案 `draft-index-memory-slimming`「索引瘦身」，提案放在 RuntimeViewer 仓库的
+`Documentations/Evolutions/`），索引器不再为每个类常驻完整的 `ObjCClassInfo`（全部方法、属性、ivar、递归展开的
+协议，连同整条父类链），协议与 category 也不再常驻 info。原来的 `ObjCClassGroup`、`ObjCProtocolGroup`、
+`ObjCCategoryGroup`、`ObjCSuppliedClassGroup` 与返回它们的 `classGroup(forName:)` 等四个查询已删除。
+
+**prepare 之后只留记录。** 类记 `ObjCClassRecord`（名字、class object、父类名、采纳的协议名、`isSwiftStable`），
+协议记 `ObjCProtocolRecord`，category 记 `ObjCCategoryRecord`（唯一名、目标类名、协议名），补充类记
+`ObjCSuppliedClassRecord`（另带 `ivarNamesWithUnknownOffset`，打印补充类要用，按需解析带不出来）。struct / union
+表、导出状态与 export index 照旧。`prepare()` 仍然逐个用 `.recursive` 完整解析一次，从结果里按原来的顺序算出
+关系事件、struct / union 与导出状态，然后丢掉 info。它只解析类自身（私有的 `ownInfo(of:)`）：struct 收集只读类
+自身的成员，关系只要父类名，所以 prepare 不再走父类链，峰值从「整个镜像的全部 info」降到「一个类」。补充类的
+记录在第一遍读取时就建好。
+
+**打印时按需解析。** `classInfoChain(forName:in:)`、`suppliedClassInfoChain(forName:in:)`、`protocolInfo(forName:in:)`、
+`categoryInfo(forName:in:)` 用 prepare 的同一套 `.recursive` 解析加 `objcSuperClass(of:)` 逐跳，结果与原来
+`prepare()` 存下的相同（`ObjCOnDemandResolutionTests` 对 Foundation、AppKit、CoreData 逐类比对过）。
+`superclassNames(ofClassNamed:)` 只沿父类指针读名字、不解析成员，类自己排第一，供继承链与关系用。
+`ObjCInterfaceBuilder` 的六个打印方法与 `ObjCAPISnapshotBuilder` 都改走这几个入口；`ObjCDeclaredTypeNames`
+只读记录。按需解析只读 `machO` 与记录、不写索引器，所以「prepare 之后只读」仍然成立，任意多个任务可以同时解析。
+
+**批量打印用一次性的 `ObjCResolutionSession`。** 一个镜像里成百上千个类都要解析 `NSObject`、`NSView` 这些父类，
+每次现解析就重复了。调用方为一批打印建一个会话、传给每次调用，会话按「镜像身份 + 记录」缓存父类与协议的完整
+信息，会话释放即全部释放。几处在代码里看不出来的取舍：
+
+- **索引器自己不留缓存。** 交互打开一个类连父类链只要几毫秒，常驻缓存省下的那点时间换回的正是这次要省的内存。
+  会话的寿命完全由调用方决定：`ObjCAPISnapshotBuilder.module()` 整轮一个，RuntimeViewer 每次建语料一个，
+  `swift-section objc dump` 一次命令一个；只打印一个声明的入口不建。
+- **会话只缓存父类与协议，不缓存类自身。** 一轮里每个类只打印一次，留下类自身就等于在批次期间装着整个镜像的
+  info。`categoryInfo` 收会话参数但不缓存，理由相同。
+- **键里带镜像身份。** 父类可以在别的镜像里，记录偏移在每个镜像里的原点不同。加载的镜像用 header 地址，文件用
+  路径加两个 header 偏移；补充类用「索引器加名字」，因为几个补充类可以共用一个 `class_ro_t`，按偏移分不开。
+  不认识的镜像类型不缓存，每次现解析。
+- **锁用 `NSLock`**（与 `OwnerAttachedValues` 相同），不用 `Synchronization.Mutex`：后者要 macOS 15，本库的部署
+  目标更低。解析在锁外做，写回时已有值就用已有的，并发重复解析只浪费一点时间。
+
+**image 模式下读到的是打印那一刻的运行时状态。** Swift 运行时第一次初始化布局要到运行时才定的 Swift 类时，会就地
+改写它的 `class_ro_t`，ivar 列表与偏移随之改变（Foundation 的 `__JSONDecoder` 用过之前有三个偏移为 0 的 ivar，用过
+之后剩两个带真实偏移的）。原来头文件反映的是 `prepare()` 恰好跑的那一刻，现在反映的是打印那一刻：偏移更接近真实，
+但同一进程里前后两次打印这类类可能不同。会话里先写入的那份胜出，所以一轮批量打印内部仍然一致。读磁盘文件的
+file 模式不受影响。要在索引时冻结这些类，就得另存它们的 ivar，吃回一部分省下的内存，所以没有这样做。三条原本
+「同一镜像打印两遍相同」的确定性测试因此改读磁盘 dyld cache 里的 Foundation（`ObjCInterfaceTests.FileFixture`），
+`RuntimeLaidOutClassTests` 钉住新语义。读不出类型或偏移的 ivar 整条丢掉（`ObjCIvarProtocol.info(in: MachOImage)`），
+被改写过的类因此可能少 ivar；这在改动前就是如此（类若在 `prepare()` 之前已被初始化），不是这次引入的。
+
+**数组按元素数分配。** `Support/ObjCDump.swift` 里建方法、属性、ivar、协议数组的地方改用两个按元素数分配的辅助，
+按需解析出来的临时值与会话里的缓存都小一些；这改了核心 target 里的上游代码，例外登记在
+[泛型化到 MachOFile 的实现说明](ObjCMetadataSourceGenericization.md#为什么-shim-协议不放进核心-target)。
+
+**实测**（RuntimeViewer 的验收，Ultra，Release）：TextEdit 往下 5 层依赖、457 个镜像全部保留索引时，引擎进程结束时的
+常驻量从约 364 MB 降到约 227 MB（这个数字也含同一提案在 MachOSwiftSection 一侧的收紧）。AppKit 的语料构建（整轮
+一个会话）多约 5%；经 RuntimeViewer 引擎打开一个类，p50 从约 0.45 ms 升到约 1.1 ms；不建会话、逐个打印全部 ObjC
+声明的总耗时多约 75%，每个类都重新解析整条父类链。
 
 ## 已知遗留：setter 选择器少一个冒号
 

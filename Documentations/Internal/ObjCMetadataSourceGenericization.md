@@ -1,7 +1,7 @@
 # 泛型化到 MachOFile 的实现说明
 
 - **对应提案**: [0002](../Evolutions/0002-objc-machofile-genericization-and-cli.md)
-- **最后更新**: 2026-09-29
+- **最后更新**: 2026-12-09
 
 这份文档记录 0002 落地过程中那些**从代码本身看不出来**的决策，以及与提案设想不一致的地方。
 提案是决策快照，保持原貌；偏差记在这里。
@@ -79,6 +79,15 @@ objc-section              命令行
 >   [`swiftClassFlags` 留在类布局里](SwiftClassFlagsInClassLayout.md)，以及 2026-12-05 的
 >   [读损坏的二进制不崩溃、不卡死](DamagedBinaryReading.md)（读取辅助函数与约 30 处调用点），以及 2026-12-09 的
 >   [读字节只走 MachOKit 的映射](ReadingThroughMachOKitMapping.md)（删掉上游另开的映射，约 50 处调用点改名）。
+>
+> **2026-12-09 补记**：索引瘦身（RuntimeViewer 提案 `draft-index-memory-slimming`，见
+> [ObjC 渲染层与索引层的实现说明](ObjCRenderingAndIndexingImplementation.md#索引只留记录成员打印时才解析)）
+> 改了 `Support/ObjCDump.swift` 上半部分的上游代码：建方法、属性、ivar 与协议数组的 46 处 `compactMap`
+> 换成 `compactMapToExactCapacity`，类一级展开协议的 4 处 `flatMap` 换成 `flatMapToExactCapacity`，两个辅助
+> 都是 `fileprivate`，追加在文件末尾，从 `// MARK: - Arrays Allocated for Their Elements` 起。`compactMap`
+> 与 `flatMap` 按增长策略分配，数组容量平均比元素数多约 40%；按需解析之后这些数组每次打印都现建，批量打印时
+> 还在解析会话里留到批次结束，所以改成按元素数分配。结果的元素与顺序不变。合并上游时，上游改了这几处的
+> 写法，照上游的新写法重新换成这两个辅助即可。
 
 ## `ResolvedSource` 这个 associatedtype 是被逼出来的
 
