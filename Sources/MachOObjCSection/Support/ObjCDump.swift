@@ -178,32 +178,32 @@ extension ObjCProtocolProtocol {
         let classPropertiesList = classPropertyList(in: machO)
         let classProperties = classPropertiesList?
             .properties(in: machO)
-            .compactMap { $0.info(isClassProperty: true) } ?? []
+            .compactMapToExactCapacity { $0.info(isClassProperty: true) } ?? []
 
         let propertiesList = instancePropertyList(in: machO)
         let properties = propertiesList?
             .properties(in: machO)
-            .compactMap { $0.info(isClassProperty: false) } ?? []
+            .compactMapToExactCapacity { $0.info(isClassProperty: false) } ?? []
 
         let classMethodsList = classMethodList(in: machO)
         let classMethods = classMethodsList?
             .methods(in: machO)?
-            .compactMap { $0.info(isClassMethod: true) } ?? []
+            .compactMapToExactCapacity { $0.info(isClassMethod: true) } ?? []
 
         let methodsList = instanceMethodList(in: machO)
         let methods = methodsList?
             .methods(in: machO)?
-            .compactMap { $0.info(isClassMethod: false) } ?? []
+            .compactMapToExactCapacity { $0.info(isClassMethod: false) } ?? []
 
         let optionalClassMethodsList = optionalClassMethodList(in: machO)
         let optionalClassMethods = optionalClassMethodsList?
             .methods(in: machO)?
-            .compactMap { $0.info(isClassMethod: true) } ?? []
+            .compactMapToExactCapacity { $0.info(isClassMethod: true) } ?? []
 
         let optionalMethodsList = optionalInstanceMethodList(in: machO)
         let optionalMethods = optionalMethodsList?
             .methods(in: machO)?
-            .compactMap { $0.info(isClassMethod: false) } ?? []
+            .compactMapToExactCapacity { $0.info(isClassMethod: false) } ?? []
 
         // Note:
         // `Objective-C` protocol does not currently support optional properties
@@ -234,32 +234,32 @@ extension ObjCProtocolProtocol {
         let classPropertiesList = classPropertyList(in: machO)
         let classProperties = classPropertiesList?
             .properties(in: machO)
-            .compactMap { $0.info(isClassProperty: true) } ?? []
+            .compactMapToExactCapacity { $0.info(isClassProperty: true) } ?? []
 
         let propertiesList = instancePropertyList(in: machO)
         let properties = propertiesList?
             .properties(in: machO)
-            .compactMap { $0.info(isClassProperty: false) } ?? []
+            .compactMapToExactCapacity { $0.info(isClassProperty: false) } ?? []
 
         let classMethodsList = classMethodList(in: machO)
         let classMethods = classMethodsList?
             .methods(in: machO)
-            .compactMap { $0.info(isClassMethod: true) } ?? []
+            .compactMapToExactCapacity { $0.info(isClassMethod: true) } ?? []
 
         let methodsList = instanceMethodList(in: machO)
         let methods = methodsList?
             .methods(in: machO)
-            .compactMap { $0.info(isClassMethod: false) } ?? []
+            .compactMapToExactCapacity { $0.info(isClassMethod: false) } ?? []
 
         let optionalClassMethodsList = optionalClassMethodList(in: machO)
         let optionalClassMethods = optionalClassMethodsList?
             .methods(in: machO)
-            .compactMap { $0.info(isClassMethod: true) } ?? []
+            .compactMapToExactCapacity { $0.info(isClassMethod: true) } ?? []
 
         let optionalMethodsList = optionalInstanceMethodList(in: machO)
         let optionalMethods = optionalMethodsList?
             .methods(in: machO)
-            .compactMap { $0.info(isClassMethod: false) } ?? []
+            .compactMapToExactCapacity { $0.info(isClassMethod: false) } ?? []
 
         // Note:
         // `Objective-C` protocol does not currently support optional properties
@@ -382,7 +382,7 @@ extension ObjCProtocolListProtocol {
         options: ObjCProtocolInfoOptions
     ) -> [ObjCProtocolInfo] {
         protocols(in: machO)?
-            .compactMap { $1.referenceInfo(in: $0, options: options) } ?? []
+            .compactMapToExactCapacity { $1.referenceInfo(in: $0, options: options) } ?? []
     }
 
     fileprivate func protocolInfos(
@@ -390,7 +390,7 @@ extension ObjCProtocolListProtocol {
         options: ObjCProtocolInfoOptions
     ) -> [ObjCProtocolInfo] {
         protocols(in: machO)?
-            .compactMap { $1.referenceInfo(in: $0, options: options) } ?? []
+            .compactMapToExactCapacity { $1.referenceInfo(in: $0, options: options) } ?? []
     }
 }
 
@@ -429,7 +429,7 @@ extension ObjCClassProtocol {
 
         let protocols = data
             .resolvedProtocolLists(in: machO, imageIndex: imageIndex())
-            .flatMap { (m, list) in
+            .flatMapToExactCapacity { (m, list) in
                 list.referencedProtocolInfos(
                     in: m,
                     options: options.protocolInfoOptions
@@ -439,29 +439,29 @@ extension ObjCClassProtocol {
         let ivarList = data.ivarList(in: machO)
         let ivars = ivarList?
             .ivars(in: machO)?
-            .compactMap { $0.info(in: machO) } ?? []
+            .compactMapToExactCapacity { $0.info(in: machO) } ?? []
 
         // Instance
         let properties = data
             .resolvedPropertyLists(in: machO, imageIndex: imageIndex())
             .flatMap { (m, list) in list.properties(in: m) }
-            .compactMap { $0.info(isClassProperty: false) }
+            .compactMapToExactCapacity { $0.info(isClassProperty: false) }
 
         let methods = data
             .resolvedMethodLists(in: machO, imageIndex: imageIndex())
             .flatMap { (m, list) in list.methods(in: m) ?? [] }
-            .compactMap { $0.info(isClassMethod: false) }
+            .compactMapToExactCapacity { $0.info(isClassMethod: false) }
 
         // Meta
         let classProperties = metaData
             .resolvedPropertyLists(in: targetMachO, imageIndex: targetMachOImageIndex())
             .flatMap { (m, list) in list.properties(in: m) }
-            .compactMap { $0.info(isClassProperty: true) }
+            .compactMapToExactCapacity { $0.info(isClassProperty: true) }
 
         let classMethods = metaData
             .resolvedMethodLists(in: targetMachO, imageIndex: targetMachOImageIndex())
             .flatMap { (m, list) in list.methods(in: m) ?? [] }
-            .compactMap { $0.info(isClassMethod: true) }
+            .compactMapToExactCapacity { $0.info(isClassMethod: true) }
 
         let superClassName = superClassName(in: machO)
 
@@ -551,7 +551,7 @@ extension ObjCClassProtocol {
 
         let protocols = data
             .resolvedProtocolLists(in: machO, imageIndex: imageIndex())
-            .flatMap { (m, list) in
+            .flatMapToExactCapacity { (m, list) in
                 list.referencedProtocolInfos(
                     in: m,
                     options: options.protocolInfoOptions
@@ -561,29 +561,29 @@ extension ObjCClassProtocol {
         let ivarList = data.ivarList(in: machO)
         let ivars = ivarList?
             .ivars(in: machO)?
-            .compactMap { $0.info(in: machO) } ?? []
+            .compactMapToExactCapacity { $0.info(in: machO) } ?? []
 
         // Instance
         let properties = data
             .resolvedPropertyLists(in: machO, imageIndex: imageIndex())
             .flatMap { (m, list) in list.properties(in: m) }
-            .compactMap { $0.info(isClassProperty: false) }
+            .compactMapToExactCapacity { $0.info(isClassProperty: false) }
 
         let methods = data
             .resolvedMethodLists(in: machO, imageIndex: imageIndex())
             .flatMap { (m, list) in list.methods(in: m) }
-            .compactMap { $0.info(isClassMethod: false) }
+            .compactMapToExactCapacity { $0.info(isClassMethod: false) }
 
         // Meta
         let classProperties = metaData
             .resolvedPropertyLists(in: targetMachO, imageIndex: targetMachOImageIndex())
             .flatMap { (m, list) in list.properties(in: m) }
-            .compactMap { $0.info(isClassProperty: true) }
+            .compactMapToExactCapacity { $0.info(isClassProperty: true) }
 
         let classMethods = metaData
             .resolvedMethodLists(in: targetMachO, imageIndex: targetMachOImageIndex())
             .flatMap { (m, list) in list.methods(in: m) }
-            .compactMap { $0.info(isClassMethod: true) }
+            .compactMapToExactCapacity { $0.info(isClassMethod: true) }
 
         let superClassName = superClassName(in: machO)
 
@@ -624,23 +624,23 @@ extension ObjCCategoryProtocol {
         let propertiesList = instancePropertyList(in: machO)
         let properties = propertiesList?
             .properties(in: machO)
-            .compactMap { $0.info(isClassProperty: false) } ?? []
+            .compactMapToExactCapacity { $0.info(isClassProperty: false) } ?? []
 
         let methodsList = instanceMethodList(in: machO)
         let methods = methodsList?
             .methods(in: machO)
-            .compactMap { $0.info(isClassMethod: false) } ?? []
+            .compactMapToExactCapacity { $0.info(isClassMethod: false) } ?? []
 
         // Meta
         let classPropertiesList = classPropertyList(in: machO)
         let classProperties = classPropertiesList?
             .properties(in: machO)
-            .compactMap { $0.info(isClassProperty: true) } ?? []
+            .compactMapToExactCapacity { $0.info(isClassProperty: true) } ?? []
 
         let classMethodsList = classMethodList(in: machO)
         let classMethods = classMethodsList?
             .methods(in: machO)
-            .compactMap { $0.info(isClassMethod: true) } ?? []
+            .compactMapToExactCapacity { $0.info(isClassMethod: true) } ?? []
 
         return .init(
             name: name,
@@ -672,23 +672,23 @@ extension ObjCCategoryProtocol {
         let propertiesList = instancePropertyList(in: machO)
         let properties = propertiesList?
             .properties(in: machO)
-            .compactMap { $0.info(isClassProperty: false) } ?? []
+            .compactMapToExactCapacity { $0.info(isClassProperty: false) } ?? []
 
         let methodsList = instanceMethodList(in: machO)
         let methods = methodsList?
             .methods(in: machO)?
-            .compactMap { $0.info(isClassMethod: false) } ?? []
+            .compactMapToExactCapacity { $0.info(isClassMethod: false) } ?? []
 
         // Meta
         let classPropertiesList = classPropertyList(in: machO)
         let classProperties = classPropertiesList?
             .properties(in: machO)
-            .compactMap { $0.info(isClassProperty: true) } ?? []
+            .compactMapToExactCapacity { $0.info(isClassProperty: true) } ?? []
 
         let classMethodsList = classMethodList(in: machO)
         let classMethods = classMethodsList?
             .methods(in: machO)?
-            .compactMap { $0.info(isClassMethod: true) } ?? []
+            .compactMapToExactCapacity { $0.info(isClassMethod: true) } ?? []
 
         return .init(
             name: name,
@@ -851,44 +851,44 @@ extension ObjCClassRODataProtocol {
         }
 
         let protocols = resolvedProtocolLists(in: machO, imageIndex: imageIndex())
-            .flatMap { (m, list) in
+            .flatMapToExactCapacity { (m, list) in
                 list.referencedProtocolInfos(
                     in: m,
                     options: options.protocolInfoOptions
                 )
             }
 
-        var ivars: [ObjCIvarInfo] = []
         var ivarNamesWithUnknownOffset: Set<String> = []
-        for ivar in ivarList(in: machO)?.ivars(in: machO) ?? [] {
+        let ivars = (ivarList(in: machO)?.ivars(in: machO) ?? []).compactMapToExactCapacity { ivar -> ObjCIvarInfo? in
             if let info = ivar.info(in: machO) {
-                ivars.append(info)
-            } else if let name = ivar.name(in: machO),
-                      let type = ivar.type(in: machO) {
-                ivars.append(.init(name: name, typeEncoding: type, offset: 0))
-                ivarNamesWithUnknownOffset.insert(name)
+                return info
             }
+            guard let name = ivar.name(in: machO),
+                  let type = ivar.type(in: machO)
+            else { return nil }
+            ivarNamesWithUnknownOffset.insert(name)
+            return .init(name: name, typeEncoding: type, offset: 0)
         }
 
         // Instance
         let properties = resolvedPropertyLists(in: machO, imageIndex: imageIndex())
             .flatMap { (m, list) in list.properties(in: m) }
-            .compactMap { $0.info(isClassProperty: false) }
+            .compactMapToExactCapacity { $0.info(isClassProperty: false) }
 
         let methods = resolvedMethodLists(in: machO, imageIndex: imageIndex())
             .flatMap { (m, list) in list.methods(in: m) ?? [] }
-            .compactMap { $0.info(isClassMethod: false) }
+            .compactMapToExactCapacity { $0.info(isClassMethod: false) }
 
         // Meta
         let classProperties = metaclassData?
             .resolvedPropertyLists(in: machO, imageIndex: imageIndex())
             .flatMap { (m, list) in list.properties(in: m) }
-            .compactMap { $0.info(isClassProperty: true) } ?? []
+            .compactMapToExactCapacity { $0.info(isClassProperty: true) } ?? []
 
         let classMethods = metaclassData?
             .resolvedMethodLists(in: machO, imageIndex: imageIndex())
             .flatMap { (m, list) in list.methods(in: m) ?? [] }
-            .compactMap { $0.info(isClassMethod: true) } ?? []
+            .compactMapToExactCapacity { $0.info(isClassMethod: true) } ?? []
 
         let info = ObjCClassInfo(
             name: name,
@@ -927,44 +927,43 @@ extension ObjCClassRODataProtocol {
         }
 
         let protocols = resolvedProtocolLists(in: machO, imageIndex: imageIndex())
-            .flatMap { (m, list) in
+            .flatMapToExactCapacity { (m, list) in
                 list.referencedProtocolInfos(
                     in: m,
                     options: options.protocolInfoOptions
                 )
             }
 
-        var ivars: [ObjCIvarInfo] = []
         var ivarNamesWithUnknownOffset: Set<String> = []
-        for ivar in ivarList(in: machO)?.ivars(in: machO) ?? [] {
+        let ivars = (ivarList(in: machO)?.ivars(in: machO) ?? []).compactMapToExactCapacity { ivar -> ObjCIvarInfo? in
             if let info = ivar.info(in: machO) {
-                ivars.append(info)
-            } else if let type = ivar.type(in: machO) {
-                let name = ivar.name(in: machO)
-                ivars.append(.init(name: name, typeEncoding: type, offset: 0))
-                ivarNamesWithUnknownOffset.insert(name)
+                return info
             }
+            guard let type = ivar.type(in: machO) else { return nil }
+            let name = ivar.name(in: machO)
+            ivarNamesWithUnknownOffset.insert(name)
+            return .init(name: name, typeEncoding: type, offset: 0)
         }
 
         // Instance
         let properties = resolvedPropertyLists(in: machO, imageIndex: imageIndex())
             .flatMap { (m, list) in list.properties(in: m) }
-            .compactMap { $0.info(isClassProperty: false) }
+            .compactMapToExactCapacity { $0.info(isClassProperty: false) }
 
         let methods = resolvedMethodLists(in: machO, imageIndex: imageIndex())
             .flatMap { (m, list) in list.methods(in: m) }
-            .compactMap { $0.info(isClassMethod: false) }
+            .compactMapToExactCapacity { $0.info(isClassMethod: false) }
 
         // Meta
         let classProperties = metaclassData?
             .resolvedPropertyLists(in: machO, imageIndex: imageIndex())
             .flatMap { (m, list) in list.properties(in: m) }
-            .compactMap { $0.info(isClassProperty: true) } ?? []
+            .compactMapToExactCapacity { $0.info(isClassProperty: true) } ?? []
 
         let classMethods = metaclassData?
             .resolvedMethodLists(in: machO, imageIndex: imageIndex())
             .flatMap { (m, list) in list.methods(in: m) }
-            .compactMap { $0.info(isClassMethod: true) } ?? []
+            .compactMapToExactCapacity { $0.info(isClassMethod: true) } ?? []
 
         let info = ObjCClassInfo(
             name: name,
@@ -1013,23 +1012,23 @@ extension ObjCCategoryProtocol {
         let propertiesList = instancePropertyList(in: machO)
         let properties = propertiesList?
             .properties(in: machO)
-            .compactMap { $0.info(isClassProperty: false) } ?? []
+            .compactMapToExactCapacity { $0.info(isClassProperty: false) } ?? []
 
         let methodsList = instanceMethodList(in: machO)
         let methods = methodsList?
             .methods(in: machO)?
-            .compactMap { $0.info(isClassMethod: false) } ?? []
+            .compactMapToExactCapacity { $0.info(isClassMethod: false) } ?? []
 
         // Meta
         let classPropertiesList = classPropertyList(in: machO)
         let classProperties = classPropertiesList?
             .properties(in: machO)
-            .compactMap { $0.info(isClassProperty: true) } ?? []
+            .compactMapToExactCapacity { $0.info(isClassProperty: true) } ?? []
 
         let classMethodsList = classMethodList(in: machO)
         let classMethods = classMethodsList?
             .methods(in: machO)?
-            .compactMap { $0.info(isClassMethod: true) } ?? []
+            .compactMapToExactCapacity { $0.info(isClassMethod: true) } ?? []
 
         return .init(
             name: name,
@@ -1063,23 +1062,23 @@ extension ObjCCategoryProtocol {
         let propertiesList = instancePropertyList(in: machO)
         let properties = propertiesList?
             .properties(in: machO)
-            .compactMap { $0.info(isClassProperty: false) } ?? []
+            .compactMapToExactCapacity { $0.info(isClassProperty: false) } ?? []
 
         let methodsList = instanceMethodList(in: machO)
         let methods = methodsList?
             .methods(in: machO)
-            .compactMap { $0.info(isClassMethod: false) } ?? []
+            .compactMapToExactCapacity { $0.info(isClassMethod: false) } ?? []
 
         // Meta
         let classPropertiesList = classPropertyList(in: machO)
         let classProperties = classPropertiesList?
             .properties(in: machO)
-            .compactMap { $0.info(isClassProperty: true) } ?? []
+            .compactMapToExactCapacity { $0.info(isClassProperty: true) } ?? []
 
         let classMethodsList = classMethodList(in: machO)
         let classMethods = classMethodsList?
             .methods(in: machO)
-            .compactMap { $0.info(isClassMethod: true) } ?? []
+            .compactMapToExactCapacity { $0.info(isClassMethod: true) } ?? []
 
         return .init(
             name: name,
@@ -1139,5 +1138,60 @@ extension ObjCClassProtocol {
             offsetVariableOffsetByIvarName[ivar.name(in: machO)] = Int(offsetVariableAddress) - Int(bitPattern: machO.ptr)
         }
         return offsetVariableOffsetByIvarName
+    }
+}
+
+// MARK: - Arrays Allocated for Their Elements
+//
+// Added by this fork for the proposal on slimming the indexes. The member
+// arrays above were built by `compactMap` and `flatMap`, which append one
+// element at a time and leave the doubling's slack behind: on average 1.4
+// times the elements' memory, kept for as long as the info lives. These build
+// the same elements, in the same order, into an array allocated for them.
+
+extension Collection {
+    /// `compactMap(_:)` into an array whose capacity is what a fresh array of
+    /// its elements has: room for every element is set aside first, and when
+    /// `transform` drops some, the result is copied into a fitting array.
+    fileprivate func compactMapToExactCapacity<ElementOfResult>(
+        _ transform: (Element) throws -> ElementOfResult?
+    ) rethrows -> [ElementOfResult] {
+        let elementCount = count
+        var result: [ElementOfResult] = []
+        result.reserveCapacity(elementCount)
+        for element in self {
+            if let transformedElement = try transform(element) {
+                result.append(transformedElement)
+            }
+        }
+        return result.count == elementCount ? result : result.fittedToCount()
+    }
+
+    /// `flatMap(_:)` into an array whose capacity is what a fresh array of
+    /// its elements has, when every segment `transform` gives is one: a
+    /// single array segment is returned as it is.
+    fileprivate func flatMapToExactCapacity<Segment: Collection>(
+        _ transform: (Element) throws -> Segment
+    ) rethrows -> [Segment.Element] {
+        let segments = try map(transform)
+        if segments.count == 1, let onlySegment = segments[segments.startIndex] as? [Segment.Element] {
+            return onlySegment
+        }
+        var result: [Segment.Element] = []
+        result.reserveCapacity(segments.reduce(0) { $0 + $1.count })
+        for segment in segments {
+            result.append(contentsOf: segment)
+        }
+        return result
+    }
+}
+
+extension Array {
+    /// A copy in an array allocated for exactly the elements.
+    fileprivate func fittedToCount() -> [Element] {
+        guard !isEmpty else { return [] }
+        return [Element](unsafeUninitializedCapacity: count) { buffer, initializedCount in
+            initializedCount = buffer.initialize(fromContentsOf: self)
+        }
     }
 }

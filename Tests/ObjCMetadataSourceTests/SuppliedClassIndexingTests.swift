@@ -91,6 +91,13 @@ struct SuppliedClassIndexingTests {
         #expect(group.ivarNamesWithUnknownOffset == ["unknownField"])
         #expect(info.methods.map(\.name) == ["templateMethod"])
         #expect(info.classMethods.map(\.name) == ["templateClassMethod"])
+
+        // Read again on demand, the template comes out the same, and its
+        // record keeps the ivar of unknown offset.
+        #expect(indexer.suppliedClassInfoChain(forName: suppliedClass.name) == group.info)
+        #expect(indexer.suppliedClassInfoChain(forName: suppliedClass.name, in: ObjCResolutionSession()) == group.info)
+        #expect(indexer.suppliedClassRecord(forName: suppliedClass.name)?.ivarNamesWithUnknownOffset == ["unknownField"])
+        #expect(indexer.superclassNames(ofClassNamed: suppliedClass.name) == [suppliedClass.name])
     }
 
     // MARK: - Categories on a Class Stub
@@ -127,6 +134,12 @@ struct SuppliedClassIndexingTests {
         let categoryInfo = try #require(indexer.categoryGroup(forName: categoryName)?.info)
         #expect(categoryInfo.className == StubCategoryFixture.suppliedClassName)
         #expect(categoryInfo.methods.map(\.name).contains("extensionMethod"))
+
+        // Parsed again on demand, each goes under the name it was indexed
+        // under: the supplied class's, or the one its local symbol gives.
+        #expect(indexer.categoryInfo(forName: categoryName) == categoryInfo)
+        #expect(indexer.categoryRecord(forName: categoryName)?.className == StubCategoryFixture.suppliedClassName)
+        #expect(plainIndexer.categoryInfo(forName: plainCategoryName) == plainIndexer.categoryGroup(forName: plainCategoryName)?.info)
         #expect(suppliedEvents.categoryConformances == [
             .init(targetClassName: StubCategoryFixture.suppliedClassName, protocolName: "StubCategoryFixtureProtocol", targetIsSwiftStable: true),
         ])
@@ -148,6 +161,12 @@ struct SuppliedClassIndexingTests {
         try await indexer.prepare()
         #expect(indexer.categoryNames.count == 1)
         #expect(indexer.categoryNames.first?.hasPrefix(StubCategoryFixture.suppliedClassName + "(") == true)
+
+        // Stripped, only the supplied name lets the category be parsed again.
+        let categoryName = try #require(indexer.categoryNames.first)
+        let categoryInfo = try #require(indexer.categoryInfo(forName: categoryName))
+        #expect(categoryInfo == indexer.categoryGroup(forName: categoryName)?.info)
+        #expect(categoryInfo.className == StubCategoryFixture.suppliedClassName)
     }
 
     @Test("A supplied class without its stub leaves its categories as they were")
@@ -208,6 +227,9 @@ struct SuppliedClassIndexingTests {
         let classInfo = try #require(indexer.suppliedClassGroup(forName: runtimeName)?.info.first)
         #expect(classInfo.methods.map(\.name).contains("ownMethod"))
         #expect(!classInfo.methods.map(\.name).contains("extensionMethod"))
+
+        #expect(indexer.categoryInfo(forName: categoryName) == categoryInfo)
+        #expect(indexer.suppliedClassInfoChain(forName: runtimeName) == indexer.suppliedClassGroup(forName: runtimeName)?.info)
     }
 
     @Test("A class with generic ancestry supplied under another name parts from its category")
