@@ -783,9 +783,11 @@ try await indexer.prepare()
 
 Two properties of that stream are worth knowing before you rely on it:
 
-- **Relationship data travels only through the handler.** An indexer built without one keeps
-  no record of inheritance or adoption in any form. Omitting it while expecting relationships
-  fails silently — the code compiles, the walk runs, the relationships are simply gone.
+- **The events travel only through the handler.** An indexer built without one still keeps
+  each declaration's direct relationships in its record (`ObjCClassRecord.superclassName`,
+  the records' `adoptedProtocolNames`, `ObjCCategoryRecord.className`) and walks a class's
+  chain with `superclassNames(ofClassNamed:)`, but the event stream itself cannot be replayed
+  after `prepare()`: a caller that consumes it installs the handler at construction.
 - **Emission order is deterministic.** Every class-phase event precedes every category-phase
   event, classes follow the `__objc_classlist` walk and then the
   [supplied classes](#classes-with-no-class-object) in the order given, and each class

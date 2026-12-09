@@ -201,14 +201,16 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
     ///   - eventHandler: Receives progress and relationship events during
     ///     ``prepare()``.
     ///
-    ///     **Relationship data is delivered only through this handler.** An
-    ///     indexer built without one keeps no record of inheritance or protocol
-    ///     adoption in any form — that is this library's boundary, not a
-    ///     degraded mode. A caller that needs relationships must install the
-    ///     handler here, at construction; there is no way to attach one after
-    ///     ``prepare()`` and recover what was discovered. Passing `nil` while
-    ///     expecting relationship data fails silently: the code compiles, the
-    ///     walk runs, and the relationships are simply gone.
+    ///     **The relationship events are delivered only through this handler.**
+    ///     Without one, the indexer still keeps each declaration's direct
+    ///     relationships in its record — ``ObjCClassRecord/superclassName``,
+    ///     the records' `adoptedProtocolNames`, ``ObjCCategoryRecord/className``
+    ///     — and ``superclassNames(ofClassNamed:)`` walks a class's chain, but
+    ///     the events themselves (with their order, the supplied classes'
+    ///     relationships as discovered, and everything the stream reports
+    ///     beyond those fields) cannot be replayed after ``prepare()``. A
+    ///     caller that consumes the event stream must install the handler
+    ///     here, at construction.
     ///
     ///     The handler must tolerate being called from any execution context.
     ///     Today the walk is single-threaded and the handler runs synchronously

@@ -15,7 +15,7 @@ MachOObjCSection          纯解析，未改动
         ↑
 ObjCDeclarationRendering  ObjC*Info → SemanticString；ObjCGenerationOptions 也在这一层
         ↑
-ObjCIndexing              索引；继承/遵守关系只经事件广播（见 0003）
+ObjCIndexing              索引；继承/遵守关系经事件广播（见 0003），记录里另留直接关系的名字
         ↑
 ObjCInterface             strip 过滤 + 渲染编排入口
 ```

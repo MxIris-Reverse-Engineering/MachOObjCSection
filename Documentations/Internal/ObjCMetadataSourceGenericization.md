@@ -82,8 +82,8 @@ objc-section              命令行
 >
 > **2026-12-09 补记**：索引瘦身（RuntimeViewer 提案 `draft-index-memory-slimming`，见
 > [ObjC 渲染层与索引层的实现说明](ObjCRenderingAndIndexingImplementation.md#索引只留记录成员打印时才解析)）
-> 改了 `Support/ObjCDump.swift` 上半部分的上游代码：建方法、属性、ivar 与协议数组的 46 处 `compactMap`
-> 换成 `compactMapToExactCapacity`，类一级展开协议的 4 处 `flatMap` 换成 `flatMapToExactCapacity`，两个辅助
+> 改了 `Support/ObjCDump.swift` 上半部分的上游代码：建方法、属性、ivar 与协议数组的 48 处 `compactMap`
+> 与 2 个建 ivar 的 `for` 循环换成 `compactMapToExactCapacity`（共 50 个调用点），类一级展开协议的 4 处 `flatMap` 换成 `flatMapToExactCapacity`，两个辅助
 > 都是 `fileprivate`，追加在文件末尾，从 `// MARK: - Arrays Allocated for Their Elements` 起。`compactMap`
 > 与 `flatMap` 按增长策略分配，数组容量平均比元素数多约 40%；按需解析之后这些数组每次打印都现建，批量打印时
 > 还在解析会话里留到批次结束，所以改成按元素数分配。结果的元素与顺序不变。合并上游时，上游改了这几处的

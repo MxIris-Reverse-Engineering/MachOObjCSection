@@ -162,8 +162,9 @@ diff 与演进取同一 identity 的记录时先跳过协议副本，取类或 c
 
 ### resolution session（解析会话）
 
-`ObjCResolutionSession`：调用方为一批打印建的一次性缓存，传给每次按需解析，记下解析过的父类与协议的完整信息，
-会话释放即全部释放。索引器自己不留这种缓存；会话只缓存父类与协议，不缓存被打印的类自身。
+`ObjCResolutionSession`：调用方为一批打印建的一次性缓存，传给每次按需解析，记下解析过的父类的完整信息，以及经
+`protocolInfo(forName:in:)` 单独取过的协议，会话释放即全部释放。索引器自己不留这种缓存；会话不缓存被打印的类自身，
+也不缓存一个类采纳的协议——它们随类的 `.recursive` 解析就地展开。
 
 - **主要出现在**：`Sources/ObjCIndexing/ObjCResolutionSession.swift`、`ObjCInterfaceBuilder.swift` 各打印方法的
   `session:` 参数、`ObjCAPISnapshotBuilder.module()`
