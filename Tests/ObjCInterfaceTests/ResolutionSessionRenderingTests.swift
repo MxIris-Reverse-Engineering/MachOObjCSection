@@ -2,7 +2,7 @@ import Testing
 import Foundation
 import MachOKit
 import ObjCDeclarationRendering
-import ObjCIndexing
+@testable import ObjCIndexing
 import ObjCMetadataSource
 import Semantic
 @testable import ObjCInterface
@@ -104,6 +104,78 @@ struct ResolutionSessionRenderingTests {
         #expect(builder.markedClassInterface(named: "NoSuchClassOfThisImage", session: session) == nil)
         #expect(builder.protocolInterface(named: "NoSuchProtocolOfThisImage", session: session) == nil)
         #expect(builder.categoryInterface(uniqueName: "NoSuchClass(NoSuchCategory)", session: session) == nil)
+    }
+
+    // MARK: - The session is used
+
+    /// The two renderings of the class `NSMutableString` each pass the
+    /// session to the indexer: a first rendering keeps the superclasses it
+    /// parsed, `NSString` and `NSObject`, and a second rendering of the class
+    /// through the same session finds them there and keeps nothing more.
+    /// Neither superclass is a Swift class, so the runtime does not rewrite
+    /// either between the two.
+    @Test("Rendering a class through a session keeps its superclasses and reuses them")
+    func classRenderingsUseTheSession() async throws {
+        let (indexer, machO) = try await ObjCInterfaceTests.SharedFixture.shared.load()
+        let builder = ObjCInterfaceBuilder(indexer: indexer, machO: machO)
+        let superclassCount = indexer.superclassNames(ofClassNamed: "NSMutableString").count - 1
+        #expect(superclassCount == 2)
+
+        let plainCounts = try Self.cachedValueCounts { builder.classInterface(named: "NSMutableString", session: $0) }
+        #expect(plainCounts.afterFirstRendering == superclassCount)
+        #expect(plainCounts.afterSecondRendering == plainCounts.afterFirstRendering)
+
+        let markedCounts = try Self.cachedValueCounts { builder.markedClassInterface(named: "NSMutableString", session: $0) }
+        #expect(markedCounts.afterFirstRendering == superclassCount)
+        #expect(markedCounts.afterSecondRendering == markedCounts.afterFirstRendering)
+    }
+
+    /// The two renderings of the protocol `NSSecureCoding` each pass the
+    /// session to the indexer, which keeps the protocol itself; a second
+    /// rendering through the same session reads it from there.
+    @Test("Rendering a protocol through a session keeps the protocol and reuses it")
+    func protocolRenderingsUseTheSession() async throws {
+        let (indexer, machO) = try await ObjCInterfaceTests.SharedFixture.shared.load()
+        let builder = ObjCInterfaceBuilder(indexer: indexer, machO: machO)
+
+        let plainCounts = try Self.cachedValueCounts { builder.protocolInterface(named: "NSSecureCoding", session: $0) }
+        #expect(plainCounts.afterFirstRendering == 1)
+        #expect(plainCounts.afterSecondRendering == plainCounts.afterFirstRendering)
+
+        let markedCounts = try Self.cachedValueCounts { builder.markedProtocolInterface(named: "NSSecureCoding", session: $0) }
+        #expect(markedCounts.afterFirstRendering == 1)
+        #expect(markedCounts.afterSecondRendering == markedCounts.afterFirstRendering)
+    }
+
+    /// A category is parsed afresh on every rendering, a session or not
+    /// (`ObjCInterfaceIndexer.categoryInfo(forName:in:)`): a batch prints each
+    /// category once, and a category's protocols come with its own parse. So
+    /// rendering one through a session leaves the session empty.
+    @Test("Rendering a category through a session keeps nothing in it")
+    func categoryRenderingsKeepNothing() async throws {
+        let (indexer, machO) = try await ObjCInterfaceTests.SharedFixture.shared.load()
+        let builder = ObjCInterfaceBuilder(indexer: indexer, machO: machO)
+        let categoryName = try #require(indexer.categoryNames.sorted().first)
+
+        let plainCounts = try Self.cachedValueCounts { builder.categoryInterface(uniqueName: categoryName, session: $0) }
+        #expect(plainCounts.afterFirstRendering == 0)
+        #expect(plainCounts.afterSecondRendering == 0)
+
+        let markedCounts = try Self.cachedValueCounts { builder.markedCategoryInterface(uniqueName: categoryName, session: $0) }
+        #expect(markedCounts.afterFirstRendering == 0)
+        #expect(markedCounts.afterSecondRendering == 0)
+    }
+
+    /// How many values a fresh session holds after `render` drew through it
+    /// once, and again after a second time.
+    private static func cachedValueCounts(
+        rendering render: (ObjCResolutionSession) -> SemanticString?
+    ) throws -> (afterFirstRendering: Int, afterSecondRendering: Int) {
+        let session = ObjCResolutionSession()
+        _ = try #require(render(session))
+        let afterFirstRendering = session.cachedValueCount
+        _ = try #require(render(session))
+        return (afterFirstRendering, session.cachedValueCount)
     }
 
     /// A marked rendering's text and visibility regions, comparable.

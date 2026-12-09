@@ -684,7 +684,11 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
     /// runtime initialized since an earlier call can read differently, see
     /// the type's documentation. Pass a `session` when
     /// printing many classes in a row: the superclasses are then parsed once
-    /// for all of them. The result is the same with or without one.
+    /// for all of them. In file mode the result is the same with or without
+    /// one. In image mode a session keeps each superclass as it first read
+    /// it, so a superclass the runtime rewrote after that reads as it was in
+    /// this chain, while the class itself is always read now
+    /// (``ObjCResolutionSession``).
     public func classInfoChain(forName name: String, in session: ObjCResolutionSession? = nil) -> [ObjCClassInfo]? {
         guard let record = classRecords[name] else { return nil }
         let chain = infoChain(of: record.objcClass, in: session, keepsOwnInfoInSession: false)

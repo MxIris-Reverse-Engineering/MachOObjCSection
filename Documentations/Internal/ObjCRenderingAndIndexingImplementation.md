@@ -226,7 +226,9 @@ phase 名去掉了 `ObjC` 前缀（`.indexingObjCSubclasses` → `.indexingSubcl
 
 **打印时按需解析。** `classInfoChain(forName:in:)`、`suppliedClassInfoChain(forName:in:)`、`protocolInfo(forName:in:)`、
 `categoryInfo(forName:in:)` 用 prepare 的同一套 `.recursive` 解析加 `objcSuperClass(of:)` 逐跳，结果与原来
-`prepare()` 存下的相同（`ObjCOnDemandResolutionTests` 对 Foundation、AppKit、CoreData 逐类比对过）。
+`prepare()` 存下的相同：落地时 `ObjCOnDemandResolutionTests` 对 Foundation、AppKit、CoreData 逐类比对过；现在的套件改为
+与直接读元数据源的结果比，镜像模式只比链上没有 Swift 类的类，Swift 类在磁盘 dyld cache 的 Foundation（文件模式）上比，
+因为运行时可能在两次读之间改写它们（见下文「打印那一刻的运行时状态」）。
 `superclassNames(ofClassNamed:)` 只沿父类指针读名字、不解析成员，类自己排第一，供继承链与关系用。
 `ObjCInterfaceBuilder` 的六个打印方法与 `ObjCAPISnapshotBuilder` 都改走这几个入口；`ObjCDeclaredTypeNames`
 只读记录。按需解析只读 `machO` 与记录、不写索引器，所以「prepare 之后只读」仍然成立，任意多个任务可以同时解析。
@@ -249,7 +251,9 @@ phase 名去掉了 `ObjC` 前缀（`.indexingObjCSubclasses` → `.indexingSubcl
 **image 模式下读到的是打印那一刻的运行时状态。** Swift 运行时第一次初始化布局要到运行时才定的 Swift 类时，会就地
 改写它的 `class_ro_t`，ivar 列表与偏移随之改变（Foundation 的 `__JSONDecoder` 用过之前有三个偏移为 0 的 ivar，用过
 之后剩两个带真实偏移的）。原来头文件反映的是 `prepare()` 恰好跑的那一刻，现在反映的是打印那一刻：偏移更接近真实，
-但同一进程里前后两次打印这类类可能不同。会话里先写入的那份胜出，所以一轮批量打印内部仍然一致。读磁盘文件的
+但同一进程里前后两次打印这类类可能不同。会话里先写入的那份超类胜出；类自身不进会话、每次现读，所以一轮里运行时后来才改写的超类，在子类的打印里仍是先前
+那份，单独打印它时却是改写后的，一轮内部也不保证处处一致（`RuntimeLaidOutClassTests.sessionKeepsTheSuperclassAsItFirstReadIt`
+钉住这一点）。读磁盘文件的
 file 模式不受影响。要在索引时冻结这些类，就得另存它们的 ivar，吃回一部分省下的内存，所以没有这样做。三条原本
 「同一镜像打印两遍相同」的确定性测试因此改读磁盘 dyld cache 里的 Foundation（`ObjCInterfaceTests.FileFixture`），
 `RuntimeLaidOutClassTests` 钉住新语义。读不出类型或偏移的 ivar 整条丢掉（`ObjCIvarProtocol.info(in: MachOImage)`），

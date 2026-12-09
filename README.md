@@ -744,8 +744,10 @@ indexer.categoryInfo(forName: "NSString(NSPathUtilities)")
 Printing many declarations in a row — a whole image, an API snapshot — would parse the same
 superclasses and protocols for every class that inherits or adopts them. Make one
 `ObjCResolutionSession` for the batch and pass it to every call; it keeps what it parsed of
-superclasses and protocols until you let it go, and the output is the same with or without
-it. The indexer keeps no such cache by itself:
+superclasses and protocols until you let it go. Reading a file, the output is the same with
+or without it; reading a loaded image, a superclass keeps the reading the session first took
+of it for the rest of the batch, even if the Swift runtime rewrote the class since (see
+*Files versus loaded images* above). The indexer keeps no such cache by itself:
 
 ```swift
 let session = ObjCResolutionSession()

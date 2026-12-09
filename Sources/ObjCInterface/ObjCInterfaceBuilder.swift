@@ -29,7 +29,13 @@ import ObjCTypeDecodeKit
 /// what it prints, through the indexer's on-demand parsing. A caller printing
 /// many declarations in a row passes one ``ObjCIndexing/ObjCResolutionSession``
 /// as `session` to every call: the superclasses and protocols are then parsed
-/// once for the whole batch. The output is the same with or without one.
+/// once for the whole batch. In file mode the output is the same with or
+/// without one. In image mode the session keeps each superclass and protocol
+/// as it first read it: a superclass the runtime rewrote later in the batch
+/// still reads that way in its subclasses' renderings, while rendering the
+/// superclass itself reads it as it is then. A category is parsed for each
+/// rendering and never kept in the session: a batch prints each category
+/// once.
 /// In image mode each rendering reads the declaration as it is in memory at
 /// that moment, and the Swift runtime rewrites a class whose layout it
 /// settles at run time when it first initializes it, so one declaration
