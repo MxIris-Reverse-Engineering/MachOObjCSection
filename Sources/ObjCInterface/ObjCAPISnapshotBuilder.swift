@@ -10,12 +10,15 @@ import ObjCMetadataSource
 /// Wraps a **prepared** `ObjCInterfaceIndexer` (the caller runs `prepare()`
 /// first, same contract as `ObjCInterfaceBuilder`) and assembles the
 /// `ObjCAPIModule` the differ freezes. Only each class's own declaration
-/// (`ObjCClassGroup.info.first`) is included — the rest of the group is the
-/// superclass chain, whose members belong to the superclasses' own
-/// containers. The classes a host supplied to the indexer are included the
-/// same way, through `ObjCSuppliedClassGroup`. Names are walked in sorted
-/// order so the assembled module (and therefore the frozen snapshot) is
-/// deterministic across runs.
+/// (the first element of `ObjCInterfaceIndexer.classInfoChain(forName:in:)`)
+/// is included — the rest of the chain is the superclasses, whose members
+/// belong to the superclasses' own containers. The classes a host supplied
+/// to the indexer are included the same way, through
+/// `ObjCInterfaceIndexer.suppliedClassInfoChain(forName:in:)`. Every
+/// declaration is parsed as the module is assembled, with one
+/// `ObjCResolutionSession` for the whole module, released when it is done.
+/// Names are walked in sorted order so the assembled module (and therefore
+/// the frozen snapshot) is deterministic across runs.
 public struct ObjCAPISnapshotBuilder<MachO: ObjCMetadataSource> {
     private let indexer: ObjCInterfaceIndexer<MachO>
 
@@ -24,16 +27,17 @@ public struct ObjCAPISnapshotBuilder<MachO: ObjCMetadataSource> {
     }
 
     public func module() -> ObjCAPIModule {
-        ObjCAPIModule(
+        let session = ObjCResolutionSession()
+        return ObjCAPIModule(
             classes: indexer.classNames.sorted().compactMap { className in
-                indexer.classGroup(forName: className)?.info.first
-                    ?? indexer.suppliedClassGroup(forName: className)?.info.first
+                indexer.classInfoChain(forName: className, in: session)?.first
+                    ?? indexer.suppliedClassInfoChain(forName: className, in: session)?.first
             },
             protocols: indexer.protocolNames.sorted().compactMap { protocolName in
-                indexer.protocolGroup(forName: protocolName)?.info
+                indexer.protocolInfo(forName: protocolName, in: session)
             },
             categories: indexer.categoryNames.sorted().compactMap { categoryUniqueName in
-                indexer.categoryGroup(forName: categoryUniqueName)?.info
+                indexer.categoryInfo(forName: categoryUniqueName, in: session)
             }
         )
     }

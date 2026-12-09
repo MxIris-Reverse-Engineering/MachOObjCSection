@@ -6,8 +6,10 @@ import Semantic
 import Testing
 @testable import ObjCInterface
 
-/// The merged header over an image already loaded into this process, and the
-/// order rule that decides where a removed member stays. What the
+/// The merged header over Foundation, and the order rule that decides where a
+/// removed member stays. A test that reads the image more than once to
+/// compare the readings reads it from the dyld cache file, whose bytes do not
+/// change; see `ObjCInterfaceTests.FileFixture`. What the
 /// annotations say across real versions is pinned by
 /// `ObjCEvolutionInterfaceArchivedCacheTests`.
 @Suite("ObjCEvolutionInterfaceBuilder")
@@ -21,7 +23,7 @@ struct ObjCEvolutionInterfaceBuilderTests {
     /// among the identity-key collisions at the end.
     @Test("The same image twice reads as objc dump writes it, with no annotation")
     func sameImageTwiceReadsAsTheDump() async throws {
-        let (indexer, machO) = try await ObjCInterfaceTests.SharedFixture.shared.load()
+        let (indexer, machO) = try await ObjCInterfaceTests.FileFixture.shared.load()
         var builder = ObjCEvolutionInterfaceBuilder()
         builder.addVersion(indexer: indexer, machO: machO, version: ObjCAPIVersionDescriptor(label: "1.0"))
         builder.addVersion(indexer: indexer, machO: machO, version: ObjCAPIVersionDescriptor(label: "2.0"))
@@ -100,7 +102,7 @@ struct ObjCEvolutionInterfaceBuilderTests {
 
     @Test("The images of a group render as the evolution merges them: each declaration from the first image holding it")
     func imageGroupRendersTheComparedCopies() async throws {
-        let (indexer, machO) = try await ObjCInterfaceTests.SharedFixture.shared.load()
+        let (indexer, machO) = try await ObjCInterfaceTests.FileFixture.shared.load()
         var singleImageBuilder = ObjCEvolutionInterfaceBuilder()
         var imageGroupBuilder = ObjCEvolutionInterfaceBuilder()
         // The same image twice in one group: every class, category member and
@@ -128,7 +130,7 @@ struct ObjCEvolutionInterfaceBuilderTests {
 
     @Test("A class or category that moves to another image carries the move, and its members do not repeat it")
     func movedDeclarationsCarryTheMove() async throws {
-        let (indexer, machO) = try await ObjCInterfaceTests.SharedFixture.shared.load()
+        let (indexer, machO) = try await ObjCInterfaceTests.FileFixture.shared.load()
         var builder = ObjCEvolutionInterfaceBuilder()
         builder.addVersion(images: [ObjCEvolutionInterfaceImage(imageName: "Primary", indexer: indexer, machO: machO)], version: ObjCAPIVersionDescriptor(label: "1.0"))
         builder.addVersion(images: [ObjCEvolutionInterfaceImage(imageName: "Secondary", indexer: indexer, machO: machO)], version: ObjCAPIVersionDescriptor(label: "2.0"))

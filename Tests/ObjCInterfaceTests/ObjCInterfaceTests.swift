@@ -40,6 +40,39 @@ struct ObjCInterfaceTests {
         }
     }
 
+    /// Foundation read from the dyld shared cache on disk, prepared once.
+    ///
+    /// For a test that reads one image more than once and needs the same
+    /// answer each time. The indexer parses a declaration when it is asked
+    /// for, and in image mode it reads the class as it is at that moment: the
+    /// Swift runtime rewrites the `class_ro_t` of a class whose layout it
+    /// settles at run time when it first initializes the class, so two
+    /// readings of a mapped image in one process can differ. A file's bytes
+    /// do not change.
+    actor FileFixture {
+        static let shared = FileFixture()
+
+        private var cached: (indexer: ObjCInterfaceIndexer<MachOFile>, machO: MachOFile)?
+
+        enum FixtureError: Swift.Error {
+            case foundationFileUnavailable
+        }
+
+        func load() async throws -> (indexer: ObjCInterfaceIndexer<MachOFile>, machO: MachOFile) {
+            if let cached { return cached }
+            guard let cacheURL = DyldCache.host?.url,
+                  let machO = try DyldCache(url: cacheURL).machOFile(by: .name("Foundation"))
+            else {
+                throw FixtureError.foundationFileUnavailable
+            }
+            let indexer = ObjCInterfaceIndexer(machO: machO, imagePath: machO.imagePath)
+            try await indexer.prepare()
+            let loaded = (indexer, machO)
+            cached = loaded
+            return loaded
+        }
+    }
+
     private static func makeBuilder() async throws -> ObjCInterfaceBuilder<MachOImage> {
         let (indexer, machO) = try await SharedFixture.shared.load()
         return ObjCInterfaceBuilder(indexer: indexer, machO: machO)
@@ -211,7 +244,7 @@ struct ObjCInterfaceTests {
         // one, rather than assuming any particular class does.
         var target: (className: String, setterSelector: String)?
         for className in indexer.classNames {
-            guard let classInfo = indexer.classGroup(forName: className)?.info.first else { continue }
+            guard let classInfo = indexer.classInfoChain(forName: className)?.first else { continue }
             let methodNames = Set(classInfo.methods.map(\.name))
 
             for property in classInfo.properties where property.customSetter == nil {
@@ -249,7 +282,7 @@ struct ObjCInterfaceTests {
         // is. Matching without the colon would strip it.
         var target: (className: String, lookalikeSelector: String)?
         for className in indexer.classNames {
-            guard let classInfo = indexer.classGroup(forName: className)?.info.first else { continue }
+            guard let classInfo = indexer.classInfoChain(forName: className)?.first else { continue }
             let methodNames = Set(classInfo.methods.map(\.name))
 
             for property in classInfo.properties where property.customSetter == nil {
@@ -284,7 +317,7 @@ struct ObjCInterfaceTests {
 
         var target: (className: String, setterSelector: String)?
         for className in indexer.classNames {
-            guard let classInfo = indexer.classGroup(forName: className)?.info.first else { continue }
+            guard let classInfo = indexer.classInfoChain(forName: className)?.first else { continue }
             let methodNames = Set(classInfo.methods.map(\.name))
 
             for property in classInfo.properties

@@ -22,7 +22,11 @@ import ObjCMetadataSource
 ///
 /// Safe to share between tasks: the parsing happens outside the lock, and a
 /// value two tasks parsed at once is stored once, the first one written. The
-/// two are equal, since parsing one record twice gives the same value.
+/// two are equal unless the Swift runtime initialized the class in between:
+/// in image mode a class is read as it is in memory, and the runtime rewrites
+/// a class whose layout it settles at run time when it first initializes it
+/// (see ``ObjCInterfaceIndexer``). A session keeps the first reading for the
+/// rest of its batch.
 public final class ObjCResolutionSession: @unchecked Sendable {
     /// Which image a record lives in.
     ///

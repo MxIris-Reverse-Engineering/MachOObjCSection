@@ -154,7 +154,7 @@ struct ObjCMarkedInterfaceTests {
         let (builder, indexer) = try await Self.makeBuilder()
         let replacements: [ObjCPrimitiveTypePattern: String] = [.double: "CGFloat"]
         let offsetComment: @Sendable (Int) -> String = { "at byte \($0)" }
-        let classesWithIvars = indexer.classNames.filter { indexer.classGroup(forName: $0)?.info.first?.ivars.isEmpty == false }.prefix(200)
+        let classesWithIvars = indexer.classNames.filter { indexer.classInfoChain(forName: $0)?.first?.ivars.isEmpty == false }.prefix(200)
         let mismatches = Self.mismatches(of: Array(classesWithIvars)) {
             builder.markedClassInterface(named: $0, cTypeReplacements: replacements, ivarOffsetCommentBuilder: offsetComment)
         } plain: {

@@ -1,5 +1,3 @@
-import ObjCDump
-
 /// A class the image keeps no class object for, described by a host that
 /// reads Swift metadata, so that ``ObjCInterfaceIndexer`` can index it.
 ///
@@ -80,22 +78,4 @@ public struct ObjCSuppliedClass: Sendable, Hashable {
         self.classStubOffset = classStubOffset
         self.kind = kind
     }
-}
-
-/// A supplied class as ``ObjCInterfaceIndexer`` indexed it.
-public struct ObjCSuppliedClassGroup: Sendable {
-    /// The class as the host described it.
-    public let suppliedClass: ObjCSuppliedClass
-
-    /// The class's own `ObjCClassInfo`, then those of its superclasses found
-    /// by name in the same indexer. A superclass with a class object brings
-    /// its whole chain and ends the walk; a supplied superclass brings its own
-    /// information and the walk goes on to its superclass. The walk stops at
-    /// a name the indexer does not know.
-    public let info: [ObjCClassInfo]
-
-    /// The ivars whose offset the image does not record: a generic class's
-    /// template leaves every ivar offset for the runtime to fill. Their
-    /// `offset` in `info.first` is 0.
-    public let ivarNamesWithUnknownOffset: Set<String>
 }

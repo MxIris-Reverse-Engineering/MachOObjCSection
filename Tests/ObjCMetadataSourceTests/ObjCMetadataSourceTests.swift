@@ -214,11 +214,11 @@ struct ObjCMetadataSourceTests {
         let fixture = try await DualModeFixture.shared.load()
 
         let name = "ObjCMetadataSourceFixtureHost"
-        let classInfo = try #require(fixture.imageIndexer.classGroup(forName: name)?.info.first)
+        let classInfo = try #require(fixture.imageIndexer.classInfoChain(forName: name)?.first)
         let method = try #require(classInfo.methods.first { $0.name == "fixtureMethodWithValue:" })
         #expect(method.imp != 0)
 
-        let fileClassInfo = try #require(fixture.fileIndexer.classGroup(forName: name)?.info.first)
+        let fileClassInfo = try #require(fixture.fileIndexer.classInfoChain(forName: name)?.first)
         let fileMethod = try #require(fileClassInfo.methods.first { $0.name == "fixtureMethodWithValue:" })
 
         let imageAddress = try #require(fixture.image.objcResolvedIMPAddress(forRawValue: method.imp))
@@ -245,7 +245,7 @@ struct ObjCMetadataSourceTests {
     )
     func signedIMPResolvesLikeUnsigned(authenticationCodeBits: UInt64) async throws {
         let fixture = try await DualModeFixture.shared.load()
-        let classInfo = try #require(fixture.imageIndexer.classGroup(forName: "ObjCMetadataSourceFixtureHost")?.info.first)
+        let classInfo = try #require(fixture.imageIndexer.classInfoChain(forName: "ObjCMetadataSourceFixtureHost")?.first)
         let method = try #require(classInfo.methods.first { $0.name == "fixtureMethodWithValue:" })
         let unsignedAddress = try #require(fixture.image.objcResolvedIMPAddress(forRawValue: method.imp))
 
@@ -274,8 +274,8 @@ struct ObjCMetadataSourceTests {
         let fixture = try await DualModeFixture.shared.load()
         let name = "ObjCMetadataSourceFixtureHost"
 
-        let imageChain = try #require(fixture.imageIndexer.classGroup(forName: name)?.info)
-        let fileChain = try #require(fixture.fileIndexer.classGroup(forName: name)?.info)
+        let imageChain = try #require(fixture.imageIndexer.classInfoChain(forName: name))
+        let fileChain = try #require(fixture.fileIndexer.classInfoChain(forName: name))
 
         #expect(imageChain.count > 1)
         #expect(imageChain.dropFirst().contains { $0.name == "NSObject" })

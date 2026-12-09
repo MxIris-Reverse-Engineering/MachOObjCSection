@@ -20,12 +20,19 @@ import SwiftStdlibToolbox
 /// What the index keeps of each class, protocol and category is a record —
 /// ``ObjCClassRecord``, ``ObjCProtocolRecord``, ``ObjCCategoryRecord``,
 /// ``ObjCSuppliedClassRecord``: its name, the record it is read from, its
-/// superclass's and its protocols' names. The members are parsed when they
-/// are asked for, by ``classInfoChain(forName:in:)`` and its siblings, along
-/// the same path and with the same options `prepare()` reads them with, so
-/// they come out equal to what it read. A caller printing many declarations
-/// in a row passes one ``ObjCResolutionSession`` to every call, which keeps
-/// the superclasses and protocols it parsed until it is released.
+/// superclass's and its protocols' names. No member is kept: the members are
+/// parsed when they are asked for, by ``classInfoChain(forName:in:)`` and its
+/// siblings, with the options `prepare()` reads them with once to harvest
+/// their relationships and type encodings. A caller printing many
+/// declarations in a row passes one ``ObjCResolutionSession`` to every call,
+/// which keeps the superclasses and protocols it parsed until it is released.
+///
+/// In image mode a declaration is read as it is in memory when it is parsed,
+/// not as it was when `prepare()` walked the image. The Swift runtime
+/// rewrites the `class_ro_t` of a class whose layout it settles at run time —
+/// its ivar offsets among it — when it first initializes the class, so two
+/// readings of one class in one process can differ. A file's bytes do not
+/// change, so in file mode they cannot.
 ///
 /// ## File mode and image mode
 ///
@@ -48,8 +55,10 @@ import SwiftStdlibToolbox
 /// and the classes registered through `__objc_stublist`. A host that reads
 /// Swift metadata passes them in as ``ObjCSuppliedClass`` values at `init`;
 /// they are indexed after the listed classes and appear in ``classNames``, but
-/// are looked up through ``suppliedClassGroup(forName:)`` rather than
-/// ``classGroup(forName:)``, since no class object stands behind them.
+/// are looked up through ``suppliedClassRecord(forName:)`` and
+/// ``suppliedClassInfoChain(forName:in:)`` rather than
+/// ``classRecord(forName:)`` and ``classInfoChain(forName:in:)``, since no class
+/// object stands behind them.
 ///
 /// ## Export verdicts
 ///
@@ -66,24 +75,13 @@ import SwiftStdlibToolbox
 /// eagerly costs time and memory proportional to the binary's class and
 /// category count, which every caller paid whether or not it wanted them.
 ///
-/// `@unchecked Sendable`: the stored `ObjCDump` / `MachOObjCSection` values are
-/// not themselves `Sendable`, but `machO` is an immutable `let` and every
-/// dictionary is mutex-guarded and immutable once `prepare()` returns. The
+/// `@unchecked Sendable`: the stored `MachOObjCSection` records are not
+/// themselves `Sendable`, but `machO` is an immutable `let` and every
+/// dictionary is mutex-guarded and only read once `prepare()` returns. The
 /// on-demand parsing reads `machO` and the records and writes nothing of the
 /// indexer's, so any number of tasks can parse at once; what they share is
 /// the session they are given, which locks for itself.
 public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked Sendable {
-
-    // MARK: - Group Types
-
-    /// A class paired with its own `ObjCClassInfo` plus the `ObjCClassInfo`
-    /// of every superclass (resolved across images), `info.first` being the
-    /// class itself.
-    public typealias ObjCClassGroup = (objcClass: any ObjCClassProtocol, info: [ObjCClassInfo])
-
-    public typealias ObjCProtocolGroup = (objcProtocol: any ObjCProtocolProtocol, info: ObjCProtocolInfo)
-
-    public typealias ObjCCategoryGroup = (objcCategory: any ObjCCategoryProtocol, info: ObjCCategoryInfo)
 
     // MARK: - C Struct / Union
 
@@ -125,7 +123,8 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
     // MARK: - Indexed Image
 
     /// The Mach-O this indexer parses. Bound at `init` and never
-    /// reassigned; `prepare()` reads it to populate the data store below.
+    /// reassigned; `prepare()` reads it to populate the data store below, and
+    /// the on-demand parsing reads it again for the members.
     private let machO: MachO
 
     /// The image path recorded into every emitted event. Passed
@@ -138,27 +137,19 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
     // MARK: - Interface Data Store
 
     // `@Mutex` (FrameworkToolbox) expands each store below into an
-    // `os_unfair_lock`-backed box named `_classes` and so on, plus get / set /
+    // `os_unfair_lock`-backed box named `_structs` and so on, plus get / set /
     // `_modify` accessors. `_modify` is why the macro is used rather than a
-    // hand-written box: it makes `classes[name] = group` one read-modify-write
+    // hand-written box: it makes `structs[name] = value` one read-modify-write
     // under a single lock acquisition, where a get/set-only property would
     // release the lock in between.
     //
     // That lock is not reentrant, so a `_modify` on one of these must not
     // reach back into the same property — every access here is a plain
     // read or write of one key.
-
-    @Mutex
-    private var classes: [String: ObjCClassGroup] = [:]
-
-    @Mutex
-    private var suppliedClassGroups: [String: ObjCSuppliedClassGroup] = [:]
-
-    @Mutex
-    private var protocols: [String: ObjCProtocolGroup] = [:]
-
-    @Mutex
-    private var categories: [String: ObjCCategoryGroup] = [:]
+    //
+    // `prepare()` writes each store once, at its end; afterwards they are
+    // only read. No member of a class, protocol or category is stored: the
+    // records say where to parse them from.
 
     @Mutex
     private var structs: [String: CStructOrUnion] = [:]
@@ -205,7 +196,7 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
     ///     the order given. One is skipped, with nothing reported, when its
     ///     name is empty or already taken — by a class object, or by a
     ///     supplied class earlier in the array — or when no `class_ro_t` can be
-    ///     read at its offset; ``suppliedClassGroup(forName:)`` then returns
+    ///     read at its offset; ``suppliedClassRecord(forName:)`` then returns
     ///     `nil` for it.
     ///   - eventHandler: Receives progress and relationship events during
     ///     ``prepare()``.
@@ -240,11 +231,17 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
     // MARK: - Preparation
 
     /// Parse this indexer's Mach-O image (`machO`, bound at `init`) into the
-    /// data store: every class / protocol / category, the C struct / union
-    /// definitions harvested from their type encodings, and the export
-    /// verdicts of the listed classes.
+    /// data store: a record of every class / protocol / category, the C
+    /// struct / union definitions harvested from their type encodings, and
+    /// the export verdicts of the listed classes.
     ///
-    /// Call once after construction, after which the store is immutable.
+    /// Each class, protocol and category is parsed in full once, with the
+    /// options the on-demand parsing uses; its relationships and type
+    /// encodings are read off that, and then only its record is kept. No
+    /// superclass is parsed: the relationships need only the superclass's
+    /// name, and the structs only the class's own members.
+    ///
+    /// Call once after construction, after which the store is only read.
     ///
     /// Progress and relationship events are delivered to the `eventHandler`
     /// supplied at `init`, as the walk discovers them. Three properties of
@@ -262,8 +259,8 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
     ///   tables used to guarantee. Changing this order is a breaking change.
     ///
     /// - **There is no idempotence guard.** Calling this twice walks the image
-    ///   twice and replays the whole event stream. The parsed store is
-    ///   overwritten wholesale so it survives that, but a consumer accumulating
+    ///   twice and replays the whole event stream. The store is overwritten
+    ///   wholesale so it survives that, but a consumer accumulating
     ///   events will see every relationship a second time. Deduplicate, or
     ///   call this once per indexer.
     ///
@@ -275,12 +272,8 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
     /// - **The handler's execution context is not promised.** See the
     ///   `eventHandler` parameter of ``init(machO:imagePath:suppliedClasses:eventHandler:)``.
     public func prepare() async throws {
-        var classByName: [String: ObjCClassGroup] = [:]
-        var protocolByName: [String: ObjCProtocolGroup] = [:]
-        var categoryByName: [String: ObjCCategoryGroup] = [:]
         var structsByName: [String: CStructOrUnion] = [:]
         var unionsByName: [String: CStructOrUnion] = [:]
-        var classInfoCache: [String: ObjCClassInfo] = [:]
         var classExportStatusByName: [String: ObjCExportStatus] = [:]
         var classRecordByName: [String: ObjCClassRecord] = [:]
         var suppliedClassRecordByName: [String: ObjCSuppliedClassRecord] = [:]
@@ -380,9 +373,7 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
         ))
 
         for objcClass in objcClasses {
-            let objcClassGroup: ObjCClassGroup = (objcClass, infoWithSuperclasses(class: objcClass, in: machO, cache: &classInfoCache))
-            guard let objcClassInfo = objcClassGroup.info.first else { continue }
-            classByName[objcClassInfo.name] = objcClassGroup
+            guard let objcClassInfo = ownInfo(of: objcClass) else { continue }
             classRecordByName[objcClassInfo.name] = ObjCClassRecord(
                 name: objcClassInfo.name,
                 objcClass: objcClass,
@@ -394,13 +385,13 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
             eventHandler?(ObjCIndexingEvent.progress(
                 phase: .loadingClasses,
                 itemDescription: objcClassInfo.name,
-                currentCount: classByName.count,
+                currentCount: classRecordByName.count,
                 totalCount: classCount
             ))
 
             // Report the relationships this record carries. The class info is
             // already extracted — `superClassName` was resolved through
-            // MachO's bind/rebase walking by `infoWithSuperclasses`, so we
+            // MachO's bind/rebase walking by `objcClassInfo(of:)`, so we
             // don't redo that work here. `isSwiftStable` comes off the raw
             // class_t record itself, so consumers can label bridged classes as
             // Swift without any string-name bridging.
@@ -442,12 +433,12 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
 
         // The supplied classes, read from their `class_ro_t` and reported the
         // way the listed classes are. All three kinds are Swift classes of the
-        // stable ABI.
-        var suppliedClassReadings: [(suppliedClass: ObjCSuppliedClass, info: ObjCClassInfo, ivarNamesWithUnknownOffset: Set<String>)] = []
-        var suppliedClassInfoByName: [String: (suppliedClass: ObjCSuppliedClass, info: ObjCClassInfo)] = [:]
+        // stable ABI. Their superclass chains go by name and are walked when
+        // asked for, see `suppliedClassInfoChain(forName:in:)`.
+        var readSuppliedClasses: [ObjCSuppliedClass] = []
 
         for suppliedClass in candidateSuppliedClasses {
-            guard classByName[suppliedClass.name] == nil,
+            guard classRecordByName[suppliedClass.name] == nil,
                   let (suppliedClassInfo, ivarNamesWithUnknownOffset) = machO.objcClassInfo(
                       readOnlyDataOffset: suppliedClass.readOnlyDataOffset,
                       metaclassReadOnlyDataOffset: suppliedClass.metaclassReadOnlyDataOffset,
@@ -455,12 +446,17 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
                       superClassName: suppliedClass.superClassName
                   )
             else { continue }
-            suppliedClassReadings.append((suppliedClass, suppliedClassInfo, ivarNamesWithUnknownOffset))
-            suppliedClassInfoByName[suppliedClass.name] = (suppliedClass, suppliedClassInfo)
+            readSuppliedClasses.append(suppliedClass)
+            suppliedClassRecordByName[suppliedClass.name] = ObjCSuppliedClassRecord(
+                suppliedClass: suppliedClass,
+                superclassName: suppliedClassInfo.superClassName,
+                adoptedProtocolNames: suppliedClassInfo.protocols.map(\.name),
+                ivarNamesWithUnknownOffset: ivarNamesWithUnknownOffset
+            )
             eventHandler?(ObjCIndexingEvent.progress(
                 phase: .loadingClasses,
                 itemDescription: suppliedClassInfo.name,
-                currentCount: classByName.count + suppliedClassInfoByName.count,
+                currentCount: classRecordByName.count + suppliedClassRecordByName.count,
                 totalCount: classCount
             ))
 
@@ -496,35 +492,6 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
             setObjCTypeFromMethods(suppliedClassInfo.methods + suppliedClassInfo.classMethods)
         }
 
-        // Superclass chains go by name, once every supplied class is read: a
-        // supplied superclass can come later in the array than its subclass.
-        var suppliedClassGroupByName: [String: ObjCSuppliedClassGroup] = [:]
-        for reading in suppliedClassReadings {
-            var chain = [reading.info]
-            var visitedClassNames: Set<String> = [reading.suppliedClass.name]
-            var nextSuperclassName = reading.suppliedClass.superClassName
-            while let superclassName = nextSuperclassName, visitedClassNames.insert(superclassName).inserted {
-                if let superclassGroup = classByName[superclassName] {
-                    chain.append(contentsOf: superclassGroup.info)
-                    break
-                }
-                guard let superclass = suppliedClassInfoByName[superclassName] else { break }
-                chain.append(superclass.info)
-                nextSuperclassName = superclass.suppliedClass.superClassName
-            }
-            suppliedClassGroupByName[reading.suppliedClass.name] = ObjCSuppliedClassGroup(
-                suppliedClass: reading.suppliedClass,
-                info: chain,
-                ivarNamesWithUnknownOffset: reading.ivarNamesWithUnknownOffset
-            )
-            suppliedClassRecordByName[reading.suppliedClass.name] = ObjCSuppliedClassRecord(
-                suppliedClass: reading.suppliedClass,
-                superclassName: reading.info.superClassName,
-                adoptedProtocolNames: reading.info.protocols.map(\.name),
-                ivarNamesWithUnknownOffset: reading.ivarNamesWithUnknownOffset
-            )
-        }
-
         // `__objc_protolist` carries a full `protocol_t` record for *every*
         // protocol whose `@protocol` declaration was in scope at compile
         // time — including ones merely imported from dependencies (`NSObject`,
@@ -539,7 +506,6 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
 
         for objcProtocol in objcProtocols {
             guard let objcProtocolInfo = machO.objcProtocolInfo(of: objcProtocol) else { continue }
-            protocolByName[objcProtocolInfo.name] = (objcProtocol, objcProtocolInfo)
             protocolRecordByName[objcProtocolInfo.name] = ObjCProtocolRecord(
                 name: objcProtocolInfo.name,
                 objcProtocol: objcProtocol,
@@ -548,7 +514,7 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
             eventHandler?(ObjCIndexingEvent.progress(
                 phase: .loadingProtocols,
                 itemDescription: objcProtocolInfo.name,
-                currentCount: protocolByName.count,
+                currentCount: protocolRecordByName.count,
                 totalCount: objcProtocols.count
             ))
             setObjCTypeFromProperties(objcProtocolInfo.properties + objcProtocolInfo.classProperties)
@@ -586,11 +552,11 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
         // which names it, and need nothing here.) Where two supplied classes
         // give the same stub, the first keeps it.
         var suppliedClassNameByStubOffset: [Int: String] = [:]
-        for reading in suppliedClassReadings {
-            guard let classStubOffset = reading.suppliedClass.classStubOffset,
+        for suppliedClass in readSuppliedClasses {
+            guard let classStubOffset = suppliedClass.classStubOffset,
                   suppliedClassNameByStubOffset[classStubOffset] == nil
             else { continue }
-            suppliedClassNameByStubOffset[classStubOffset] = reading.suppliedClass.name
+            suppliedClassNameByStubOffset[classStubOffset] = suppliedClass.name
         }
 
         for objcCategory in objcCategories {
@@ -605,7 +571,6 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
                 machO.objcCategoryInfo(of: objcCategory)
             }
             guard let objcCategoryInfo = categoryInfo else { continue }
-            categoryByName[objcCategoryInfo.uniqueName] = (objcCategory, objcCategoryInfo)
             categoryRecordByName[objcCategoryInfo.uniqueName] = ObjCCategoryRecord(
                 uniqueName: objcCategoryInfo.uniqueName,
                 objcCategory: objcCategory,
@@ -616,7 +581,7 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
             eventHandler?(ObjCIndexingEvent.progress(
                 phase: .loadingCategories,
                 itemDescription: objcCategoryInfo.uniqueName,
-                currentCount: categoryByName.count,
+                currentCount: categoryRecordByName.count,
                 totalCount: objcCategories.count
             ))
             setObjCTypeFromProperties(objcCategoryInfo.properties + objcCategoryInfo.classProperties)
@@ -663,10 +628,6 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
             }
         }
 
-        classes = classByName
-        suppliedClassGroups = suppliedClassGroupByName
-        protocols = protocolByName
-        categories = categoryByName
         structs = structsByName
         unions = unionsByName
         classExportStatuses = classExportStatusByName
@@ -677,99 +638,11 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
         categoryRecords = categoryRecordByName
     }
 
-    /// Resolve `cls` to its own `ObjCClassInfo` followed by the
-    /// `ObjCClassInfo` of every superclass, walking
-    /// ``ObjCMetadataSource/objcSuperClass(of:)`` across binary boundaries.
-    /// `cache` memoizes info extraction so a deep inheritance chain shared by
-    /// many classes is decoded only once.
-    ///
-    /// How far the walk gets depends on the mode. In image mode every
-    /// dependency is mapped into the process, so the chain runs to the root
-    /// class. In file mode it can only cross into another binary of the same
-    /// dyld shared cache, so a standalone file's chain stops at the first
-    /// superclass defined elsewhere — a shorter chain here, and consequently a
-    /// `stripOverrides` that strips less.
-    ///
-    /// The loop walks `MachO.ResolvedSource` rather than `MachO` because one
-    /// hop can land in a different binary; the protocol pins that type to
-    /// itself, so the type stays put no matter how long the chain runs.
-    private func infoWithSuperclasses<Class: ObjCClassProtocol>(class cls: Class, in machO: MachO, cache: inout [String: ObjCClassInfo]) -> [ObjCClassInfo] {
-        guard let className = machO.objcClassName(of: cls) else { return [] }
-
-        var currentInfo: ObjCClassInfo?
-
-        if let cacheInfo = cache[className] {
-            currentInfo = cacheInfo
-        } else {
-            let info = machO.objcClassInfo(of: cls)
-            currentInfo = info
-            cache[className] = info
-        }
-
-        guard let currentInfo else { return [] }
-
-        var resultInfos: [ObjCClassInfo] = [currentInfo]
-
-        // A damaged binary can point a superclass back into the chain. The
-        // walk stops at the first class it has seen, and at one whose name it
-        // cannot read — a class it can neither render nor tell apart from one
-        // it has seen.
-        var visitedClassNames: Set<String> = [className]
-
-        var machOAndSuperclass: (MachO.ResolvedSource, Class)? = machO.objcSuperClass(of: cls)
-
-        while let currentMachOAndSuperclass = machOAndSuperclass {
-            let currentMachO = currentMachOAndSuperclass.0
-            let currentSuperclass = currentMachOAndSuperclass.1
-
-            machOAndSuperclass = currentMachO.objcSuperClass(of: currentSuperclass)
-
-            guard let superClassName = currentMachO.objcClassName(of: currentSuperclass),
-                  visitedClassNames.insert(superClassName).inserted else { break }
-
-            var superclassInfo: ObjCClassInfo?
-            if let cacheInfo = cache[superClassName] {
-                superclassInfo = cacheInfo
-            } else {
-                let info = currentMachO.objcClassInfo(of: currentSuperclass)
-                superclassInfo = info
-                cache[superClassName] = info
-            }
-            if let superclassInfo {
-                resultInfos.append(superclassInfo)
-            }
-        }
-
-        return resultInfos
-    }
-
-    // MARK: - Interface Query
-
-    /// The class plus its superclass chain for `name`, or `nil` if `name` is
-    /// not a class in this image. `info.first` is the class itself.
-    ///
-    /// A supplied class has no class object to put in the group, so it is
-    /// `nil` here too; see ``suppliedClassGroup(forName:)``.
-    public func classGroup(forName name: String) -> ObjCClassGroup? {
-        classes[name]
-    }
-
-    /// The supplied class named `name` with its superclass chain, or `nil` if
-    /// no supplied class of that name was indexed. `info.first` is the class
-    /// itself.
-    public func suppliedClassGroup(forName name: String) -> ObjCSuppliedClassGroup? {
-        suppliedClassGroups[name]
-    }
-
-    /// The protocol record for `name`, or `nil` if `name` is not a protocol
-    /// in this image.
-    public func protocolGroup(forName name: String) -> ObjCProtocolGroup? {
-        protocols[name]
-    }
-
-    /// The category record for `uniqueName`, or `nil` if absent.
-    public func categoryGroup(forName uniqueName: String) -> ObjCCategoryGroup? {
-        categories[uniqueName]
+    /// `objcClass`'s own `ObjCClassInfo`, or `nil` when its name or its
+    /// information cannot be read — the class is then left out of the index.
+    private func ownInfo<Class: ObjCClassProtocol>(of objcClass: Class) -> ObjCClassInfo? {
+        guard machO.objcClassName(of: objcClass) != nil else { return nil }
+        return machO.objcClassInfo(of: objcClass)
     }
 
     // MARK: - Record Query
@@ -805,9 +678,11 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
     /// lists.
     ///
     /// Parsed with `.recursive` and walked across binaries with
-    /// ``ObjCMetadataSource/objcSuperClass(of:)``, exactly as ``prepare()``
-    /// read the chain; how far the walk gets depends on the mode, see
-    /// ``ObjCMetadataSource/objcSuperClass(of:)``. Pass a `session` when
+    /// ``ObjCMetadataSource/objcSuperClass(of:)``; how far the walk gets
+    /// depends on the mode, see ``ObjCMetadataSource/objcSuperClass(of:)``.
+    /// In image mode the classes are read as they are now: one the Swift
+    /// runtime initialized since an earlier call can read differently, see
+    /// the type's documentation. Pass a `session` when
     /// printing many classes in a row: the superclasses are then parsed once
     /// for all of them. The result is the same with or without one.
     public func classInfoChain(forName name: String, in session: ObjCResolutionSession? = nil) -> [ObjCClassInfo]? {
@@ -820,11 +695,10 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
     /// `class_ro_t` now, followed by those of its superclasses, or `nil` if no
     /// supplied class of that name was indexed.
     ///
-    /// The superclasses are found by name in this indexer, as ``prepare()``
-    /// found them: a listed superclass brings its whole chain and ends the
-    /// walk, a supplied one brings its own information and the walk goes on
-    /// to its superclass, and the walk stops at a name the indexer does not
-    /// know or has already met. A `session` is used as in
+    /// The superclasses are found by name in this indexer: a listed
+    /// superclass brings its whole chain and ends the walk, a supplied one
+    /// brings its own information and the walk goes on to its superclass, and
+    /// the walk stops at a name the indexer does not know or has already met. A `session` is used as in
     /// ``classInfoChain(forName:in:)``.
     public func suppliedClassInfoChain(forName name: String, in session: ObjCResolutionSession? = nil) -> [ObjCClassInfo]? {
         guard let record = suppliedClassRecords[name],
@@ -896,7 +770,7 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
     }
 
     /// `objcClass`'s own information followed by its superclasses', walked
-    /// as ``prepare()`` walks them. The superclasses go through `session`;
+    /// across binaries. The superclasses go through `session`;
     /// the class itself only when `keepsOwnInfoInSession`, for a class that
     /// is a superclass to the chain being built.
     private func infoChain<Class: ObjCClassProtocol>(
@@ -910,9 +784,20 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
 
         var chain = [ownInfo]
 
-        // The walk of `infoWithSuperclasses(class:in:cache:)`: it stops at the
-        // first class it has seen and at one whose name it cannot read, and
-        // skips a superclass whose information cannot be read.
+        // A damaged binary can point a superclass back into the chain, so the
+        // walk stops at the first class it has seen, and at one whose name it
+        // cannot read — a class it can neither render nor tell apart from one
+        // it has seen. A superclass whose information cannot be read is
+        // skipped.
+        //
+        // In image mode every dependency is mapped into the process, so the
+        // chain runs to the root class. In file mode it can only cross into
+        // another binary of the same dyld shared cache, so a standalone file's
+        // chain stops at the first superclass defined elsewhere — a shorter
+        // chain, and consequently a `stripOverrides` that strips less. The
+        // loop walks `MachO.ResolvedSource` rather than `MachO` because one hop
+        // can land in a different binary; the protocol pins that type to
+        // itself, so the type stays put however long the chain runs.
         var visitedClassNames: Set<String> = [className]
         var machOAndSuperclass: (MachO.ResolvedSource, Class)? = machO.objcSuperClass(of: objcClass)
         while let (currentMachO, currentSuperclass) = machOAndSuperclass {
@@ -1023,15 +908,15 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
     /// (`__objc_classlist` order is not preserved — dictionary iteration
     /// order).
     public var classNames: [String] {
-        Array(classes.keys) + Array(suppliedClassGroups.keys)
+        Array(classRecords.keys) + Array(suppliedClassRecords.keys)
     }
 
     public var protocolNames: [String] {
-        Array(protocols.keys)
+        Array(protocolRecords.keys)
     }
 
     public var categoryNames: [String] {
-        Array(categories.keys)
+        Array(categoryRecords.keys)
     }
 
     public var structNames: [String] {

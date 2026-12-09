@@ -25,10 +25,21 @@ import ObjCTypeDecodeKit
 /// let declaration = builder.classInterface(named: "NSString", options: .default)
 /// ```
 ///
+/// The indexer keeps no member of any declaration, so each rendering parses
+/// what it prints, through the indexer's on-demand parsing. A caller printing
+/// many declarations in a row passes one ``ObjCIndexing/ObjCResolutionSession``
+/// as `session` to every call: the superclasses and protocols are then parsed
+/// once for the whole batch. The output is the same with or without one.
+/// In image mode each rendering reads the declaration as it is in memory at
+/// that moment, and the Swift runtime rewrites a class whose layout it
+/// settles at run time when it first initializes it, so one declaration
+/// rendered twice in one process can differ; see
+/// ``ObjCIndexing/ObjCInterfaceIndexer``.
+///
 /// `MachO` follows the indexer's — a `MachOFile` read off disk or a
 /// `MachOImage` loaded in this process — and is inferred from the arguments.
 /// One switch behaves differently between the two: `stripOverrides` works off
-/// the superclass chain the indexer resolved, and in file mode that chain can
+/// the superclass chain the indexer parses, and in file mode that chain can
 /// be shorter, so fewer inherited members get stripped. See
 /// ``ObjCIndexing/ObjCInterfaceIndexer``.
 public struct ObjCInterfaceBuilder<MachO: ObjCMetadataSource> {
@@ -114,12 +125,16 @@ public struct ObjCInterfaceBuilder<MachO: ObjCMetadataSource> {
     /// declaration's `;`, the class's on a line above `@interface`. A note
     /// about a member the rendering leaves out, or the class does not have,
     /// prints nothing. See ``ObjCDeclarationRendering/ObjCSwiftImportNotes``.
+    ///
+    /// `session` keeps the superclasses parsed for this rendering for the
+    /// next one of a batch; see the type's documentation.
     public func classInterface(
         named name: String,
         options: ObjCGenerationOptions = .default,
         cTypeReplacements: [ObjCPrimitiveTypePattern: String] = [:],
         ivarOffsetCommentBuilder: (@Sendable (Int) -> String)? = nil,
-        swiftImportNotes: ObjCSwiftImportNotes = ObjCSwiftImportNotes()
+        swiftImportNotes: ObjCSwiftImportNotes = ObjCSwiftImportNotes(),
+        session: ObjCResolutionSession? = nil
     ) -> SemanticString? {
         renderClassInterface(
             named: name,
@@ -127,6 +142,7 @@ public struct ObjCInterfaceBuilder<MachO: ObjCMetadataSource> {
             cTypeReplacements: cTypeReplacements,
             ivarOffsetCommentBuilder: ivarOffsetCommentBuilder,
             swiftImportNotes: swiftImportNotes,
+            session: session,
             marksOptionalContent: false
         )
     }
@@ -151,7 +167,8 @@ public struct ObjCInterfaceBuilder<MachO: ObjCMetadataSource> {
         named name: String,
         cTypeReplacements: [ObjCPrimitiveTypePattern: String] = [:],
         ivarOffsetCommentBuilder: (@Sendable (Int) -> String)? = nil,
-        swiftImportNotes: ObjCSwiftImportNotes = ObjCSwiftImportNotes()
+        swiftImportNotes: ObjCSwiftImportNotes = ObjCSwiftImportNotes(),
+        session: ObjCResolutionSession? = nil
     ) -> SemanticString? {
         renderClassInterface(
             named: name,
@@ -159,6 +176,7 @@ public struct ObjCInterfaceBuilder<MachO: ObjCMetadataSource> {
             cTypeReplacements: cTypeReplacements,
             ivarOffsetCommentBuilder: ivarOffsetCommentBuilder,
             swiftImportNotes: swiftImportNotes,
+            session: session,
             marksOptionalContent: true
         )
     }
@@ -169,22 +187,24 @@ public struct ObjCInterfaceBuilder<MachO: ObjCMetadataSource> {
         cTypeReplacements: [ObjCPrimitiveTypePattern: String],
         ivarOffsetCommentBuilder: (@Sendable (Int) -> String)?,
         swiftImportNotes: ObjCSwiftImportNotes,
+        session: ObjCResolutionSession?,
         marksOptionalContent: Bool
     ) -> SemanticString? {
         // A supplied class has no class object, so the indexer keeps it
         // apart; it renders as the others do.
-        let classInfos: [ObjCClassInfo]
-        let suppliedClassGroup: ObjCSuppliedClassGroup?
-        if let classGroup = indexer.classGroup(forName: name) {
-            classInfos = classGroup.info
-            suppliedClassGroup = nil
-        } else if let group = indexer.suppliedClassGroup(forName: name) {
-            classInfos = group.info
-            suppliedClassGroup = group
+        let classRecord = indexer.classRecord(forName: name)
+        let suppliedClassRecord: ObjCSuppliedClassRecord?
+        let classInfos: [ObjCClassInfo]?
+        if classRecord != nil {
+            classInfos = indexer.classInfoChain(forName: name, in: session)
+            suppliedClassRecord = nil
+        } else if let record = indexer.suppliedClassRecord(forName: name) {
+            classInfos = indexer.suppliedClassInfoChain(forName: name, in: session)
+            suppliedClassRecord = record
         } else {
             return nil
         }
-        guard let currentClassInfo = classInfos.first else { return nil }
+        guard let classInfos, let currentClassInfo = classInfos.first else { return nil }
 
         // A supplied class has no verdict: it has no class object to judge.
         let isExcludedByExportFilter = indexer.exportStatus(ofClassNamed: name)?.isDefinitelyNotExported == true
@@ -197,12 +217,12 @@ public struct ObjCInterfaceBuilder<MachO: ObjCMetadataSource> {
             cTypeReplacements: cTypeReplacements,
             ivarOffsetCommentBuilder: ivarOffsetCommentBuilder
         )
-        context.ivarNamesWithUnknownOffset = suppliedClassGroup?.ivarNamesWithUnknownOffset ?? []
+        context.ivarNamesWithUnknownOffset = suppliedClassRecord?.ivarNamesWithUnknownOffset ?? []
         context.swiftImportNotes = swiftImportNotes
 
         var strippedMembersByOption = strippedMembers(ofClass: currentClassInfo, superclassInfos: classInfos.dropFirst())
         if marksOptionalContent || options.printExportedDeclarationsOnly,
-           let objcClass = indexer.classGroup(forName: name)?.objcClass {
+           let objcClass = classRecord?.objcClass {
             strippedMembersByOption[.printExportedDeclarationsOnly] = StrippedMembers(ivars: unexportedIvarNames(of: objcClass))
         }
 
@@ -240,7 +260,7 @@ public struct ObjCInterfaceBuilder<MachO: ObjCMetadataSource> {
         }
 
         let declaration = finalClassInfo.semanticString(using: context)
-        let rendering = suppliedClassGroup.map {
+        let rendering = suppliedClassRecord.map {
             Self.declaration(declaration, under: context.comment(.note($0.suppliedClass.kind.declarationComment)))
         } ?? declaration
         return isExcludedByExportFilter && marksOptionalContent ? Self.visibleWhileExportFilterIsOff(rendering) : rendering
@@ -338,12 +358,15 @@ public struct ObjCInterfaceBuilder<MachO: ObjCMetadataSource> {
     /// `swiftImportNotes` print as in
     /// `classInterface(named:options:cTypeReplacements:ivarOffsetCommentBuilder:swiftImportNotes:)`:
     /// the protocol's own note on a line above `@protocol`.
+    ///
+    /// `session` keeps the protocol for the next rendering of a batch.
     public func protocolInterface(
         named name: String,
         options: ObjCGenerationOptions = .default,
         cTypeReplacements: [ObjCPrimitiveTypePattern: String] = [:],
         ivarOffsetCommentBuilder: (@Sendable (Int) -> String)? = nil,
-        swiftImportNotes: ObjCSwiftImportNotes = ObjCSwiftImportNotes()
+        swiftImportNotes: ObjCSwiftImportNotes = ObjCSwiftImportNotes(),
+        session: ObjCResolutionSession? = nil
     ) -> SemanticString? {
         renderProtocolInterface(
             named: name,
@@ -351,6 +374,7 @@ public struct ObjCInterfaceBuilder<MachO: ObjCMetadataSource> {
             cTypeReplacements: cTypeReplacements,
             ivarOffsetCommentBuilder: ivarOffsetCommentBuilder,
             swiftImportNotes: swiftImportNotes,
+            session: session,
             marksOptionalContent: false
         )
     }
@@ -362,7 +386,8 @@ public struct ObjCInterfaceBuilder<MachO: ObjCMetadataSource> {
         named name: String,
         cTypeReplacements: [ObjCPrimitiveTypePattern: String] = [:],
         ivarOffsetCommentBuilder: (@Sendable (Int) -> String)? = nil,
-        swiftImportNotes: ObjCSwiftImportNotes = ObjCSwiftImportNotes()
+        swiftImportNotes: ObjCSwiftImportNotes = ObjCSwiftImportNotes(),
+        session: ObjCResolutionSession? = nil
     ) -> SemanticString? {
         renderProtocolInterface(
             named: name,
@@ -370,6 +395,7 @@ public struct ObjCInterfaceBuilder<MachO: ObjCMetadataSource> {
             cTypeReplacements: cTypeReplacements,
             ivarOffsetCommentBuilder: ivarOffsetCommentBuilder,
             swiftImportNotes: swiftImportNotes,
+            session: session,
             marksOptionalContent: true
         )
     }
@@ -380,9 +406,10 @@ public struct ObjCInterfaceBuilder<MachO: ObjCMetadataSource> {
         cTypeReplacements: [ObjCPrimitiveTypePattern: String],
         ivarOffsetCommentBuilder: (@Sendable (Int) -> String)?,
         swiftImportNotes: ObjCSwiftImportNotes,
+        session: ObjCResolutionSession?,
         marksOptionalContent: Bool
     ) -> SemanticString? {
-        guard let currentProtocolInfo = indexer.protocolGroup(forName: name)?.info else { return nil }
+        guard let currentProtocolInfo = indexer.protocolInfo(forName: name, in: session) else { return nil }
 
         let context = makeContext(
             options: options,
@@ -457,12 +484,16 @@ public struct ObjCInterfaceBuilder<MachO: ObjCMetadataSource> {
     /// `swiftImportNotes` print for the category's members as for a class's.
     /// A category is no declaration of its class, so a note about the class
     /// itself (`declarationNote`) prints nothing here.
+    ///
+    /// `session` is passed on to the indexer's on-demand parsing, as for a
+    /// class; see the type's documentation.
     public func categoryInterface(
         uniqueName: String,
         options: ObjCGenerationOptions = .default,
         cTypeReplacements: [ObjCPrimitiveTypePattern: String] = [:],
         ivarOffsetCommentBuilder: (@Sendable (Int) -> String)? = nil,
-        swiftImportNotes: ObjCSwiftImportNotes = ObjCSwiftImportNotes()
+        swiftImportNotes: ObjCSwiftImportNotes = ObjCSwiftImportNotes(),
+        session: ObjCResolutionSession? = nil
     ) -> SemanticString? {
         renderCategoryInterface(
             uniqueName: uniqueName,
@@ -470,6 +501,7 @@ public struct ObjCInterfaceBuilder<MachO: ObjCMetadataSource> {
             cTypeReplacements: cTypeReplacements,
             ivarOffsetCommentBuilder: ivarOffsetCommentBuilder,
             swiftImportNotes: swiftImportNotes,
+            session: session,
             marksOptionalContent: false
         )
     }
@@ -481,7 +513,8 @@ public struct ObjCInterfaceBuilder<MachO: ObjCMetadataSource> {
         uniqueName: String,
         cTypeReplacements: [ObjCPrimitiveTypePattern: String] = [:],
         ivarOffsetCommentBuilder: (@Sendable (Int) -> String)? = nil,
-        swiftImportNotes: ObjCSwiftImportNotes = ObjCSwiftImportNotes()
+        swiftImportNotes: ObjCSwiftImportNotes = ObjCSwiftImportNotes(),
+        session: ObjCResolutionSession? = nil
     ) -> SemanticString? {
         renderCategoryInterface(
             uniqueName: uniqueName,
@@ -489,6 +522,7 @@ public struct ObjCInterfaceBuilder<MachO: ObjCMetadataSource> {
             cTypeReplacements: cTypeReplacements,
             ivarOffsetCommentBuilder: ivarOffsetCommentBuilder,
             swiftImportNotes: swiftImportNotes,
+            session: session,
             marksOptionalContent: true
         )
     }
@@ -499,9 +533,10 @@ public struct ObjCInterfaceBuilder<MachO: ObjCMetadataSource> {
         cTypeReplacements: [ObjCPrimitiveTypePattern: String],
         ivarOffsetCommentBuilder: (@Sendable (Int) -> String)?,
         swiftImportNotes: ObjCSwiftImportNotes,
+        session: ObjCResolutionSession?,
         marksOptionalContent: Bool
     ) -> SemanticString? {
-        guard let categoryInfo = indexer.categoryGroup(forName: uniqueName)?.info else { return nil }
+        guard let categoryInfo = indexer.categoryInfo(forName: uniqueName, in: session) else { return nil }
 
         // A category on a class this image lists and provably does not export
         // goes with it, as MachOSwiftSection drops an extension of an

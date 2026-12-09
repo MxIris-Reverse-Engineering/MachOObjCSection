@@ -113,8 +113,9 @@ struct MalformedInputTests {
         let machO = try MalformedFixture.machOFile(damagedBy: Self.superclassLoop)
         let indexer = ObjCInterfaceIndexer(machO: machO, imagePath: machO.imagePath)
         try await indexer.prepare()
-        let classGroup = try #require(indexer.classGroup(forName: "MalformedChild"))
-        #expect(classGroup.info.map(\.name) == ["MalformedChild"])
+        let chain = try #require(indexer.classInfoChain(forName: "MalformedChild"))
+        #expect(chain.map(\.name) == ["MalformedChild"])
+        #expect(indexer.superclassNames(ofClassNamed: "MalformedChild") == ["MalformedChild"])
     }
 
     // MARK: - Crashes

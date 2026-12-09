@@ -4,8 +4,8 @@ import MachOObjCSection
 /// to list it, relate it and parse it again.
 ///
 /// The class's members are not here. ``ObjCInterfaceIndexer/classInfoChain(forName:in:)``
-/// parses them from `objcClass` when they are asked for, the way
-/// ``ObjCInterfaceIndexer/prepare()`` read them.
+/// parses them from `objcClass` when they are asked for, with the options
+/// ``ObjCInterfaceIndexer/prepare()`` reads them with.
 public struct ObjCClassRecord: @unchecked Sendable {
     /// The class's name, the one it is indexed under.
     public let name: String

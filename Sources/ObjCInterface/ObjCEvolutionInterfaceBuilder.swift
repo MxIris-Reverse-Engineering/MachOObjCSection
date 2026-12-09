@@ -314,8 +314,8 @@ public struct ObjCEvolutionInterfaceBuilder: Sendable {
             var renderings = containerRenderings[container.key] ?? ObjCEvolutionContainerRenderings()
             renderings.name = classInfo.name
             renderings.superclassName = classInfo.superClassName
-            renderings.suppliedClassKind = indexer.classGroup(forName: classInfo.name) == nil
-                ? indexer.suppliedClassGroup(forName: classInfo.name)?.suppliedClass.kind
+            renderings.suppliedClassKind = indexer.classRecord(forName: classInfo.name) == nil
+                ? indexer.suppliedClassRecord(forName: classInfo.name)?.suppliedClass.kind
                 : nil
             Self.recordMembers(
                 ivars: classInfo.ivars,

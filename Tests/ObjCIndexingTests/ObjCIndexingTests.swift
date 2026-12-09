@@ -169,14 +169,14 @@ struct ObjCIndexingTests {
         #expect(!indexer.categoryNames.isEmpty)
     }
 
-    @Test("Class groups carry the superclass chain, class first")
-    func classGroupCarriesSuperclassChain() async throws {
+    @Test("A class's chain carries the superclasses, class first")
+    func classInfoChainCarriesSuperclasses() async throws {
         let indexer = try await Self.makeIndexer()
 
-        let group = try #require(indexer.classGroup(forName: "NSMutableString"))
-        #expect(group.info.first?.name == "NSMutableString")
+        let chain = try #require(indexer.classInfoChain(forName: "NSMutableString"))
+        #expect(chain.first?.name == "NSMutableString")
         // NSMutableString inherits from NSString.
-        #expect(group.info.dropFirst().contains { $0.name == "NSString" })
+        #expect(chain.dropFirst().contains { $0.name == "NSString" })
     }
 
     @Test("C struct definitions are harvested and renderable")
@@ -398,7 +398,7 @@ struct ObjCIndexingTests {
 
         let methodNames = Set(
             indexer.categoryNames
-                .compactMap { indexer.categoryGroup(forName: $0)?.info }
+                .compactMap { indexer.categoryInfo(forName: $0) }
                 .filter { $0.className == "NSString" }
                 .flatMap { $0.methods.map(\.name) }
         )
