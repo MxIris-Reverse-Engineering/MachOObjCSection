@@ -234,11 +234,11 @@ extension ObjCClassProtocol {
         in machO: MachOFile,
         allowsStubClass: Bool = true
     ) -> String? {
-        guard let (fileHandle, fileOffset) = machO.fileHandleAndOffset(forResolvedValue: resolved) else {
+        guard let (fileBytes, fileOffset) = machO.fileBytesAndOffset(forResolvedValue: resolved) else {
             return nil
         }
 
-        guard let layout: Layout = fileHandle.read(offset: fileOffset) else { return nil }
+        guard let layout: Layout = fileBytes.read(offset: fileOffset) else { return nil }
         let cls: Self = .init(
             layout: layout,
             offset: numericCast(resolved.offset)
@@ -262,7 +262,7 @@ extension ObjCClassProtocol {
         // image; a class this image binds to itself does resolve.
         guard let resolved = machO.resolveRebase(unresolvedValue(of: field)) else { return nil }
 
-        guard let (fileHandle, fileOffset) = machO.fileHandleAndOffset(forResolvedValue: resolved) else {
+        guard let (fileBytes, fileOffset) = machO.fileBytesAndOffset(forResolvedValue: resolved) else {
             return nil
         }
 
@@ -273,7 +273,7 @@ extension ObjCClassProtocol {
             targetMachO = machO
         }
 
-        guard let layout: Layout = fileHandle.read(offset: fileOffset) else { return nil }
+        guard let layout: Layout = fileBytes.read(offset: fileOffset) else { return nil }
         let cls: Self = .init(
             layout: layout,
             offset: numericCast(resolved.offset)

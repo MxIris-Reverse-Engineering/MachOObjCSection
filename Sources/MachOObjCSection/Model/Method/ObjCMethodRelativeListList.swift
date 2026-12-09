@@ -54,7 +54,7 @@ extension ObjCMethodRelativeListList {
             return nil
         }
 
-        guard let header: List.Header = location.cache.fileHandle.read(offset: location.fileOffset) else { return nil }
+        guard let header: List.Header = MappedFileBytes(of: location.cache).read(offset: location.fileOffset) else { return nil }
         let list = List(
             offset: numericCast(offset),
             header: header,

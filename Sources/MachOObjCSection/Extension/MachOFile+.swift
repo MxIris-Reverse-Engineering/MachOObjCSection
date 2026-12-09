@@ -9,24 +9,6 @@
 import Foundation
 @_spi(Support) import MachOKit
 internal import MachOKitExtensions
-#if compiler(>=6.0) || (compiler(>=5.10) && hasFeature(AccessLevelOnImport))
-internal import FileIO
-#else
-@_implementationOnly import FileIO
-#endif
-
-extension MachOFile {
-    internal typealias File = MemoryMappedFile
-
-    var fileHandle: File {
-        FileHandleHolder.shared.fileHandle(
-            for: fileHandleIdentity,
-            initialize: {
-                try! .open(url: url, isWritable: false)
-            }
-        )
-    }
-}
 
 // MARK: - dyld cache
 //
@@ -35,50 +17,53 @@ extension MachOFile {
 // once and hands back the same instance every time. The copies this module
 // kept assembled a sub-cache afresh for every read that crossed into one, and
 // from a cache opened from its main file alone that meant opening and mapping
-// the file again: `fileHandle` keys its mapping on the cache instance.
+// the file again.
 
-// MARK: - FileIO
+// MARK: - file bytes
+//
+// Every read goes through the mapping MachOKit made when it opened the file
+// (`MappedFileBytes`), never through one of this module's own.
 extension MachOFile {
-    func fileHandleAndOffset(
+    func fileBytesAndOffset(
         forAddress address: UInt64
-    ) -> (File, UInt64)? {
+    ) -> (MappedFileBytes, UInt64)? {
         if !isLoadedFromDyldCache,
            let fileOffset = fileOffset(of: address) {
-            return (fileHandle, fileOffset + numericCast(headerStartOffset))
+            return (MappedFileBytes(of: self), fileOffset + numericCast(headerStartOffset))
         }
 
         // Looked up as the address it is: one below the shared region — a slot
         // still in its slide info encoding, say — lies in no mapping and
         // resolves to nil, where subtracting the region start would trap.
         if let (_cache, fileOffset) = cacheAndFileOffset(for: address) {
-            return (_cache.fileHandle, fileOffset)
+            return (MappedFileBytes(of: _cache), fileOffset)
         }
 
         return nil
     }
 
-    func fileHandleAndOffset(
+    func fileBytesAndOffset(
         forOffset offset: UInt64
-    ) -> (File, UInt64)? {
+    ) -> (MappedFileBytes, UInt64)? {
         if !isLoadedFromDyldCache {
-            return (fileHandle, offset + numericCast(headerStartOffset))
+            return (MappedFileBytes(of: self), offset + numericCast(headerStartOffset))
         }
 
         if let (_cache, fileOffset) = cacheAndFileOffset(
             fromStart: offset
            ) {
-            return (_cache.fileHandle, fileOffset)
+            return (MappedFileBytes(of: _cache), fileOffset)
         }
 
         return nil
     }
 
-    func fileHandleAndOffset(
+    func fileBytesAndOffset(
         forResolvedValue resolved: ResolvedValue
-    ) -> (File, UInt64)? {
-        // ResolvedValue.offset follows fileHandleAndOffset(forOffset:)'s convention:
+    ) -> (MappedFileBytes, UInt64)? {
+        // ResolvedValue.offset follows fileBytesAndOffset(forOffset:)'s convention:
         // Mach-O file offset for ordinary files, main-cache-start offset for dyld cache images.
-        fileHandleAndOffset(forOffset: resolved.offset)
+        fileBytesAndOffset(forOffset: resolved.offset)
     }
 
     func relativeListLocation(

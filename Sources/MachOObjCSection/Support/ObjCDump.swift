@@ -9,7 +9,6 @@
 import Foundation
 import MachOKit
 import ObjCDump
-internal import FileIO
 
 /// Options that control how Objective-C class and category metadata is converted.
 public struct ObjCInfoOptions: Sendable {
@@ -800,8 +799,8 @@ extension ObjCClassRODataProtocol {
     /// start for an image in a dyld shared cache.
     public init?(offset: Int, in machO: MachOFile) {
         guard offset >= 0,
-              let (fileHandle, fileOffset) = machO.fileHandleAndOffset(forOffset: numericCast(offset)),
-              let layout = try? fileHandle.read(offset: numericCast(fileOffset), as: Layout.self) else {
+              let (fileBytes, fileOffset) = machO.fileBytesAndOffset(forOffset: numericCast(offset)),
+              let layout: Layout = fileBytes.read(offset: fileOffset) else {
             return nil
         }
         self.init(layout: layout, offset: offset)

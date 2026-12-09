@@ -3,7 +3,6 @@ import Foundation
 import MachOKit
 import MachOKitExtensions
 @testable import MachOObjCSection
-internal import FileIO
 
 /// Two images of the running system's dyld cache whose headers sit in two
 /// different sub-cache files, neither of them the main file: reading the
@@ -55,26 +54,9 @@ struct DyldCacheSubCacheReadTests {
         let probe = try #require(CrossSubCacheProbe.system)
         let image = try #require(try DyldCache(url: probe.cacheURL).machOFile(by: .path(probe.imagePath)))
 
-        let firstRead = try #require(image.fileHandleAndOffset(forAddress: probe.targetAddress))
-        let secondRead = try #require(image.fileHandleAndOffset(forAddress: probe.targetAddress))
+        let firstRead = try #require(image.fileBytesAndOffset(forAddress: probe.targetAddress))
+        let secondRead = try #require(image.fileBytesAndOffset(forAddress: probe.targetAddress))
 
-        #expect(firstRead.0 === secondRead.0)
-    }
-
-    /// The holder kept each owner's file in a weak-to-strong `NSMapTable`,
-    /// which holds on to the value of a key that went away until it next
-    /// resizes: a cache's mapping outlived the cache.
-    @Test("A file held for an owner goes away with the owner")
-    func heldFileGoesAwayWithItsOwner() throws {
-        let holder = FileHandleHolder<NSObject, DyldCache.File>()
-        weak var heldFile: DyldCache.File?
-        do {
-            let owner = NSObject()
-            heldFile = holder.fileHandle(for: owner) {
-                try! .open(url: URL(fileURLWithPath: "/usr/lib/dyld"), isWritable: false)
-            }
-        }
-
-        #expect(heldFile == nil)
+        #expect(firstRead.0.bytes.baseAddress == secondRead.0.bytes.baseAddress)
     }
 }

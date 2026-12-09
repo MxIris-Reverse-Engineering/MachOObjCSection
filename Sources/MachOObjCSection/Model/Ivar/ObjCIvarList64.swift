@@ -34,12 +34,12 @@ public struct ObjCIvarList64: ObjCIvarListProtocol {
 
 extension ObjCIvarList64 {
     public func ivars(in machO: MachOFile) -> [ObjCIvar]? {
-        guard let (fileHandle, fileOffset) = machO.fileHandleAndOffset(forOffset: numericCast(offset)) else {
+        guard let (fileBytes, fileOffset) = machO.fileBytesAndOffset(forOffset: numericCast(offset)) else {
             return []
         }
 
         let size = MemoryLayout<ObjCIvar.Layout>.size
-        let sequence: DataSequence<ObjCIvar.Layout> = fileHandle
+        let sequence: DataSequence<ObjCIvar.Layout> = fileBytes
             .readDataSequence(
                 offset: fileOffset + numericCast(MemoryLayout<Header>.size),
                 numberOfElements: count

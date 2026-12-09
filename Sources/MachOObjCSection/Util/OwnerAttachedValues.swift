@@ -5,8 +5,7 @@
 
 import Foundation
 
-/// Values that hang off an owner object and go away with it — what
-/// `FileHandleHolder` does for file handles, for any other per-owner value.
+/// Values that hang off an owner object and go away with it.
 internal final class OwnerAttachedValues<
     Owner: AnyObject,
     Value: AnyObject

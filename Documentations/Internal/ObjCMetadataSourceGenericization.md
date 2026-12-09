@@ -71,11 +71,14 @@ objc-section              命令行
 >     `_machO(at:)` 的实现，只能放在这里；生命周期的规则见 [dyld cache 镜像查找表只存值](DyldCacheImageLookupLifetime.md)。
 >   - `Support/SymbolLanguage+ObjectiveC.swift`（2026-11-19）：要随核心 target 的镜像加载时注册，见
 >     [ObjectiveCSymbolLanguage.md](ObjectiveCSymbolLanguage.md)。
+>   - `Util/MappedFileBytes.swift`（2026-12-09）：读 MachOKit 已映射的文件字节，替换了上游的 `FileHandleHolder`、
+>     `_FileIOProtocol+.swift` 与三处另开的映射，见 [读字节只走 MachOKit 的映射](ReadingThroughMachOKitMapping.md)。
 > - **改了上游代码的 bug 修复**，各有自己的记录：[指针槽位必须先解码](DyldCachePointerSlotDecoding.md)、
 >   [指向本镜像导出符号的 bind 槽位](SelfBindPointerSlots.md)、[相对方法列表的选择器引用](RelativeMethodListSelectorReferences.md)、
 >   [relative list 跨文件](RelativeListsAcrossSubCacheFiles.md)、[cache 相对方法名的起算点](DyldCacheRelativeMethodNameBase.md)、
 >   [`swiftClassFlags` 留在类布局里](SwiftClassFlagsInClassLayout.md)，以及 2026-12-05 的
->   [读损坏的二进制不崩溃、不卡死](DamagedBinaryReading.md)（读取辅助函数与约 30 处调用点）。
+>   [读损坏的二进制不崩溃、不卡死](DamagedBinaryReading.md)（读取辅助函数与约 30 处调用点），以及 2026-12-09 的
+>   [读字节只走 MachOKit 的映射](ReadingThroughMachOKitMapping.md)（删掉上游另开的映射，约 50 处调用点改名）。
 
 ## `ResolvedSource` 这个 associatedtype 是被逼出来的
 

@@ -9,7 +9,6 @@
 import Foundation
 import MachOObjCSectionC
 @_spi(Support) import MachOKit
-internal import FileIO
 
 public protocol ObjCIvarProtocol: _FixupResolvable
 where LayoutField == ObjCIvarLayoutField,
@@ -48,12 +47,12 @@ extension ObjCIvarProtocol {
         let unresolved = unresolvedValue(of: .offset)
         guard let resolved = machO.resolveRebase(unresolved) else { return nil }
 
-        guard let (fileHandle, fileOffset) = machO.fileHandleAndOffset(forResolvedValue: resolved) else {
+        guard let (fileBytes, fileOffset) = machO.fileBytesAndOffset(forResolvedValue: resolved) else {
             return nil
         }
 
         // Zero-fill (`__bss`) has no bytes in the file to read the offset from.
-        return fileHandle.readDataInFile(
+        return fileBytes.readDataInFile(
             offset: numericCast(fileOffset),
             length: MemoryLayout<UInt32>.size
         )?.withUnsafeBytes {
@@ -65,11 +64,11 @@ extension ObjCIvarProtocol {
         let unresolved = unresolvedValue(of: .name)
         guard let resolved = machO.resolveRebase(unresolved) else { return nil }
 
-        guard let (fileHandle, fileOffset) = machO.fileHandleAndOffset(forResolvedValue: resolved) else {
+        guard let (fileBytes, fileOffset) = machO.fileBytesAndOffset(forResolvedValue: resolved) else {
             return nil
         }
 
-        return fileHandle.readString(
+        return fileBytes.readString(
             offset: fileOffset
         )
     }
@@ -80,11 +79,11 @@ extension ObjCIvarProtocol {
         let unresolved = unresolvedValue(of: .type)
         guard let resolved = machO.resolveRebase(unresolved) else { return nil }
 
-        guard let (fileHandle, fileOffset) = machO.fileHandleAndOffset(forResolvedValue: resolved) else {
+        guard let (fileBytes, fileOffset) = machO.fileBytesAndOffset(forResolvedValue: resolved) else {
             return nil
         }
 
-        return fileHandle.readString(
+        return fileBytes.readString(
             offset: fileOffset
         )
     }

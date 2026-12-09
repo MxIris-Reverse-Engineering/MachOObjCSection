@@ -8,15 +8,15 @@
 
 从被读的文件里得到的偏移、长度、条目数都不可信。读到文件之外的东西时，答案是「少」，不是崩溃：
 
-- **文件读取不写 `try!`、不加 `precondition`。** `Extension/_FileIOProtocol+.swift` 里的读取辅助函数按两种方式失败：
+- **文件读取不写 `try!`、不加 `precondition`。** `Util/MappedFileBytes.swift` 里的读取辅助函数（原来在 `Extension/_FileIOProtocol+.swift`，见[读字节只走 MachOKit 的映射](ReadingThroughMachOKitMapping.md)）按两种方式失败：
   - 读列表（`readDataSequence`）失败时返回空序列，列表读成没有条目；
   - 读单个值（`read(offset:)`、`read(offset:swapHandler:)`、`readDataInFile(offset:length:)`）失败时返回 `nil`。只保留返回可选值的版本，调用点一律 `guard let … else { return nil }`。
-- **读 C 字符串只在映射之内找结尾。** `MemoryMappedFile.readString(offset:)` 先判偏移在文件内，再用 `memchr` 在到文件末尾为止的范围里找 NUL；找不到就是 `nil`，不读映射之外的内存。
+- **读 C 字符串只在映射之内找结尾。** `MappedFileBytes.readString(offset:)` 先判偏移在文件内，再用 `memchr` 在到文件末尾为止的范围里找 NUL；找不到就是 `nil`，不读映射之外的内存。
 - **遍历 `__objc_methlist` 时，一张表的条目大小和它的种类对不上，就结束遍历**，不再 `preconditionFailure()`：下一张表从哪里开始已经无从判断。文件版和进程内版同样处理。
 - **沿超类链走，记下走过的类名**（`ObjCInterfaceIndexer.infoWithSuperclasses`）。遇到走过的名字就停；读不出名字的类也停，因为它既渲染不出来，也无从判断是不是已经走过。宿主补充的类那条路（同一文件的 `visitedClassNames`）原本就这样防环。
 - **渲染对象类型时，名字里的 `>` 出现在第一个 `<` 之前，就当成普通类名**原样打印（`ObjCDump+SemanticString.swift` 的 `.object`），不再拼出下界大于上界的区间。
 
-打开文件本身的 `try!`（`MachOFile+.swift`、`DyldCache+.swift`、`FullDyldCache+.swift` 里的 `.open`）不在这次范围内：触发要文件在解析后被删掉或文件描述符耗尽，体检记为待确认（#11）。
+打开文件本身的 `try!`（`MachOFile+.swift`、`DyldCache+.swift`、`FullDyldCache+.swift` 里的 `.open`）当时不在范围内，体检记为待确认（#11）；2026-12-09 文件描述符耗尽时真的崩了，连同这几处另开的映射一起删掉，见[读字节只走 MachOKit 的映射](ReadingThroughMachOKitMapping.md)。
 
 ## 修复前的症状
 

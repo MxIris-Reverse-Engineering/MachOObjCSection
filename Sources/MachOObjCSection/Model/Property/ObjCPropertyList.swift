@@ -91,12 +91,12 @@ extension ObjCPropertyList {
             return []
         }
 
-        guard let (fileHandle, fileOffset) = machO.fileHandleAndOffset(forOffset: numericCast(offset)) else {
+        guard let (fileBytes, fileOffset) = machO.fileBytesAndOffset(forOffset: numericCast(offset)) else {
             return []
         }
 
         if machO.is64Bit {
-            let sequence: DataSequence<ObjCProperty.Property64> = fileHandle
+            let sequence: DataSequence<ObjCProperty.Property64> = fileBytes
                 .readDataSequence(
                     offset: fileOffset + numericCast(MemoryLayout<Header>.size),
                     numberOfElements: count
@@ -124,15 +124,15 @@ extension ObjCPropertyList {
                 }
                 .compactMap {
                     var name = ""
-                    if let (fileHandle, fileOffset) = machO.fileHandleAndOffset(forResolvedValue: $0.name) {
-                        name = fileHandle.readString(
+                    if let (fileBytes, fileOffset) = machO.fileBytesAndOffset(forResolvedValue: $0.name) {
+                        name = fileBytes.readString(
                             offset: fileOffset
                         ) ?? ""
                     }
 
                     var attributes = ""
-                    if let (fileHandle, fileOffset) = machO.fileHandleAndOffset(forResolvedValue: $0.attributes) {
-                        attributes = fileHandle.readString(
+                    if let (fileBytes, fileOffset) = machO.fileBytesAndOffset(forResolvedValue: $0.attributes) {
+                        attributes = fileBytes.readString(
                             offset: fileOffset
                         ) ?? ""
                     }
@@ -144,7 +144,7 @@ extension ObjCPropertyList {
                     )
                 }
         } else {
-            let sequence: DataSequence<ObjCProperty.Property32> = fileHandle
+            let sequence: DataSequence<ObjCProperty.Property32> = fileBytes
                 .readDataSequence(
                     offset: fileOffset + numericCast(MemoryLayout<Header>.size),
                     numberOfElements: count
@@ -172,15 +172,15 @@ extension ObjCPropertyList {
                 }
                 .map {
                     var name = ""
-                    if let (fileHandle, fileOffset) = machO.fileHandleAndOffset(forResolvedValue: $0.name) {
-                        name = fileHandle.readString(
+                    if let (fileBytes, fileOffset) = machO.fileBytesAndOffset(forResolvedValue: $0.name) {
+                        name = fileBytes.readString(
                             offset: fileOffset
                         ) ?? ""
                     }
 
                     var attributes = ""
-                    if let (fileHandle, fileOffset) = machO.fileHandleAndOffset(forResolvedValue: $0.attributes) {
-                        attributes = fileHandle.readString(
+                    if let (fileBytes, fileOffset) = machO.fileBytesAndOffset(forResolvedValue: $0.attributes) {
+                        attributes = fileBytes.readString(
                             offset: fileOffset
                         ) ?? ""
                     }
