@@ -55,11 +55,11 @@ extension ObjCProtocolList64 {
             return nil
         }
 
-        guard let (fileHandle, fileOffset) = machO.fileHandleAndOffset(forOffset: numericCast(offset)) else {
+        guard let (fileBytes, fileOffset) = machO.fileBytesAndOffset(forOffset: numericCast(offset)) else {
             return nil
         }
 
-        let sequnece: DataSequence<UInt64> = fileHandle
+        let sequnece: DataSequence<UInt64> = fileBytes
             .readDataSequence(
                 offset: fileOffset + numericCast(MemoryLayout<Header>.size),
                 numberOfElements: numericCast(header.count)
@@ -75,7 +75,7 @@ extension ObjCProtocolList64 {
             .compactMap { unresolved in
                 guard let resolved = machO.resolveRebase(unresolved) else { return nil }
 
-                guard let (fileHandle, fileOffset) = machO.fileHandleAndOffset(forResolvedValue: resolved) else {
+                guard let (fileBytes, fileOffset) = machO.fileBytesAndOffset(forResolvedValue: resolved) else {
                     return nil
                 }
 
@@ -86,7 +86,7 @@ extension ObjCProtocolList64 {
                     targetMachO = machO
                 }
 
-                guard let layout: ObjCProtocol64.Layout = fileHandle.read(offset: numericCast(fileOffset), swapHandler: { _ in }) else { return nil }
+                guard let layout: ObjCProtocol64.Layout = fileBytes.read(offset: numericCast(fileOffset), swapHandler: { _ in }) else { return nil }
                 let `protocol`: ObjCProtocol = .init(
                     layout: layout,
                     offset: numericCast(resolved.offset)

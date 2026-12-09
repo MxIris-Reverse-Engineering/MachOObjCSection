@@ -52,11 +52,11 @@ extension ObjCCategoryProtocol {
         let unresolved = unresolvedValue(of: .name)
         guard let resolved = machO.resolveRebase(unresolved) else { return nil }
 
-        guard let (fileHandle, fileOffset) = machO.fileHandleAndOffset(forResolvedValue: resolved) else {
+        guard let (fileBytes, fileOffset) = machO.fileBytesAndOffset(forResolvedValue: resolved) else {
             return nil
         }
 
-        return fileHandle.readString(
+        return fileBytes.readString(
             offset: fileOffset
         )
     }
@@ -325,7 +325,7 @@ extension ObjCCategoryProtocol {
         // image; a class this image binds to itself does resolve.
         guard let resolved = machO.resolveRebase(unresolvedValue(of: field)) else { return nil }
 
-        guard let (fileHandle, fileOffset) = machO.fileHandleAndOffset(forResolvedValue: resolved) else {
+        guard let (fileBytes, fileOffset) = machO.fileBytesAndOffset(forResolvedValue: resolved) else {
             return nil
         }
 
@@ -336,7 +336,7 @@ extension ObjCCategoryProtocol {
             targetMachO = machO
         }
 
-        guard let layout: ObjCClass.Layout = fileHandle.read(offset: fileOffset) else { return nil }
+        guard let layout: ObjCClass.Layout = fileBytes.read(offset: fileOffset) else { return nil }
         let cls: ObjCClass = .init(
             layout: layout,
             offset: numericCast(resolved.offset)
@@ -352,7 +352,7 @@ extension ObjCCategoryProtocol {
         // image; a class this image binds to itself does resolve.
         guard let resolved = machO.resolveRebase(unresolvedValue(of: field)) else { return nil }
 
-        guard let (fileHandle, fileOffset) = machO.fileHandleAndOffset(forResolvedValue: resolved) else {
+        guard let (fileBytes, fileOffset) = machO.fileBytesAndOffset(forResolvedValue: resolved) else {
             return nil
         }
 
@@ -363,7 +363,7 @@ extension ObjCCategoryProtocol {
             targetMachO = machO
         }
 
-        guard let layout: ObjCStubClass.Layout = fileHandle.read(offset: fileOffset) else { return nil }
+        guard let layout: ObjCStubClass.Layout = fileBytes.read(offset: fileOffset) else { return nil }
         let cls: ObjCStubClass = .init(
             layout: layout,
             offset: numericCast(resolved.offset)
@@ -404,11 +404,11 @@ extension ObjCCategoryProtocol {
 
         guard let resolved = machO.resolveRebase(unresolved) else { return nil }
 
-        guard let (fileHandle, fileOffset) = machO.fileHandleAndOffset(forResolvedValue: resolved) else {
+        guard let (fileBytes, fileOffset) = machO.fileBytesAndOffset(forResolvedValue: resolved) else {
             return nil
         }
 
-        guard let header: ObjCMethodList.Header = fileHandle.read(offset: fileOffset) else { return nil }
+        guard let header: ObjCMethodList.Header = fileBytes.read(offset: fileOffset) else { return nil }
         let list = ObjCMethodList(
             offset: numericCast(resolved.offset),
             header: header,
@@ -431,11 +431,11 @@ extension ObjCCategoryProtocol {
 
         guard let resolved = machO.resolveRebase(unresolved) else { return nil }
 
-        guard let (fileHandle, fileOffset) = machO.fileHandleAndOffset(forResolvedValue: resolved) else {
+        guard let (fileBytes, fileOffset) = machO.fileBytesAndOffset(forResolvedValue: resolved) else {
             return nil
         }
 
-        guard let header: ObjCPropertyList.Header = fileHandle.read(offset: fileOffset) else { return nil }
+        guard let header: ObjCPropertyList.Header = fileBytes.read(offset: fileOffset) else { return nil }
         let list = ObjCPropertyList(
             offset: numericCast(resolved.offset),
             header: header,
@@ -458,11 +458,11 @@ extension ObjCCategoryProtocol {
 
         guard let resolved = machO.resolveRebase(unresolved) else { return nil }
 
-        guard let (fileHandle, fileOffset) = machO.fileHandleAndOffset(forResolvedValue: resolved) else {
+        guard let (fileBytes, fileOffset) = machO.fileBytesAndOffset(forResolvedValue: resolved) else {
             return nil
         }
 
-        guard let header: ObjCProtocolList.Header = fileHandle.read(offset: fileOffset) else { return nil }
+        guard let header: ObjCProtocolList.Header = fileBytes.read(offset: fileOffset) else { return nil }
         let list = ObjCProtocolList(
             offset: numericCast(resolved.offset),
             header: header

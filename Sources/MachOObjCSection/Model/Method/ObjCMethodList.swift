@@ -8,7 +8,6 @@
 
 import Foundation
 @_spi(Support) import MachOKit
-internal import FileIO
 
 // https://github.com/apple-oss-distributions/objc4/blob/01edf1705fbc3ff78a423cd21e03dfc21eb4d780/runtime/objc-runtime-new.h#L707
 
@@ -192,13 +191,13 @@ extension ObjCMethodList {
         }
 
         let offset: UInt64 = numericCast(offset + MemoryLayout<Header>.size)
-        guard let (fileHandle, fileOffset) = machO.fileHandleAndOffset(forOffset: offset) else {
+        guard let (fileBytes, fileOffset) = machO.fileBytesAndOffset(forOffset: offset) else {
             return nil
         }
 
         switch listKind {
         case .pointer where machO.is64Bit:
-            let sequence: DataSequence<ObjCMethod.Pointer64> = fileHandle.readDataSequence(
+            let sequence: DataSequence<ObjCMethod.Pointer64> = fileBytes.readDataSequence(
                 offset: fileOffset,
                 numberOfElements: count,
                 swapHandler: nil
@@ -213,7 +212,7 @@ extension ObjCMethodList {
                     )
                 }
         case .pointer:
-            let sequence: DataSequence<ObjCMethod.Pointer32> = fileHandle.readDataSequence(
+            let sequence: DataSequence<ObjCMethod.Pointer32> = fileBytes.readDataSequence(
                 offset: fileOffset,
                 numberOfElements: count,
                 swapHandler: nil
@@ -229,7 +228,7 @@ extension ObjCMethodList {
                 }
 
         case .relativeIndirect:
-            let sequence: DataSequence<ObjCMethod.RelativeInDirect> = fileHandle.readDataSequence(
+            let sequence: DataSequence<ObjCMethod.RelativeInDirect> = fileBytes.readDataSequence(
                 offset: fileOffset,
                 numberOfElements: count,
                 swapHandler: nil
@@ -242,14 +241,14 @@ extension ObjCMethodList {
                     return indirectMethod(
                         $1,
                         in: machO,
-                        fileHandle: fileHandle,
+                        fileBytes: fileBytes,
                         entryOffset: numericCast(offset),
                         fileOffset: numericCast(fileOffset)
                     )
                 }
 
         case .relativeDirectSelectors:
-            let sequence: DataSequence<ObjCMethod.RelativeDirect> = fileHandle.readDataSequence(
+            let sequence: DataSequence<ObjCMethod.RelativeDirect> = fileBytes.readDataSequence(
                 offset: fileOffset,
                 numberOfElements: count,
                 swapHandler: nil
@@ -270,7 +269,7 @@ extension ObjCMethodList {
                 }
 
         case .relativeDirectSelectorsAndTypes:
-            let sequence: DataSequence<ObjCMethod.RelativeDirect> = fileHandle.readDataSequence(
+            let sequence: DataSequence<ObjCMethod.RelativeDirect> = fileBytes.readDataSequence(
                 offset: fileOffset,
                 numberOfElements: count,
                 swapHandler: nil
@@ -345,7 +344,7 @@ extension ObjCMethodList {
     private func indirectMethod(
         _ relativeIndirect: ObjCMethod.RelativeInDirect,
         in machO: MachOFile,
-        fileHandle: MachOFile.File,
+        fileBytes: MappedFileBytes,
         entryOffset: UInt64,
         fileOffset: UInt64
     ) -> ObjCMethod {
@@ -364,15 +363,9 @@ extension ObjCMethodList {
             relative: relativeIndirect.name.offset
         ) ?? 0
         let selectorReference: UInt64 = if machO.is64Bit {
-            (try? fileHandle.read(
-                offset: numericCast(selectorReferenceFileOffset),
-                as: UInt64.self
-            )) ?? 0
+            (fileBytes.read(offset: selectorReferenceFileOffset) as UInt64?) ?? 0
         } else {
-            numericCast((try? fileHandle.read(
-                offset: numericCast(selectorReferenceFileOffset),
-                as: UInt32.self
-            )) ?? 0)
+            numericCast((fileBytes.read(offset: selectorReferenceFileOffset) as UInt32?) ?? 0)
         }
         let types = resolvedOffset(
             base: fileOffset,
@@ -398,7 +391,7 @@ extension ObjCMethodList {
                     value: selectorReference
                 )
             ),
-            types: fileHandle.readString(
+            types: fileBytes.readString(
                 offset: numericCast(types)
             ) ?? "",
             imp: imp,
@@ -493,10 +486,10 @@ extension ObjCMethodList {
         in machO: MachOFile,
         forOffset offset: UInt64
     ) -> String {
-        guard let (fileHandle, fileOffset) = machO.fileHandleAndOffset(forOffset: offset) else {
+        guard let (fileBytes, fileOffset) = machO.fileBytesAndOffset(forOffset: offset) else {
             return ""
         }
-        return fileHandle.readString(offset: fileOffset) ?? ""
+        return fileBytes.readString(offset: fileOffset) ?? ""
     }
 
     /// The string a pointer slot points to, the slot resolved through its
@@ -507,10 +500,10 @@ extension ObjCMethodList {
     ) -> String {
         guard slot.value != 0,
               let resolved = machO.resolveRebase(slot),
-              let (fileHandle, fileOffset) = machO.fileHandleAndOffset(forResolvedValue: resolved) else {
+              let (fileBytes, fileOffset) = machO.fileBytesAndOffset(forResolvedValue: resolved) else {
             return ""
         }
-        return fileHandle.readString(offset: fileOffset) ?? ""
+        return fileBytes.readString(offset: fileOffset) ?? ""
     }
 
     /// The offset a pointer slot points to, the slot resolved through its

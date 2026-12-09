@@ -37,7 +37,7 @@ struct SharedRegionAddressGuardTests {
     @Test("An address below the shared region has no file location")
     func addressBelowSharedRegionHasNoFileLocation() throws {
         let foundation = try Self.foundationInSystemCache()
-        #expect(foundation.fileHandleAndOffset(forAddress: 0x24B0EDE) == nil)
+        #expect(foundation.fileBytesAndOffset(forAddress: 0x24B0EDE) == nil)
     }
 
     /// A null slot has no rebase to resolve, so `resolveRebase` falls back to

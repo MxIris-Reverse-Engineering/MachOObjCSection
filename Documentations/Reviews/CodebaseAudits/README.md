@@ -6,7 +6,7 @@
 
 | 模块 | 路径 | 源码行数 | 最近深审 | 深审时的提交 | 未结的严重问题 |
 |------|------|---------|---------|-------------|---------------|
-| MachOObjCSection | `Sources/MachOObjCSection/` | 10,503 | 2026-12-05 | `34d2380` | 4（2 待确认） |
+| MachOObjCSection | `Sources/MachOObjCSection/` | 10,503 | 2026-12-05 | `34d2380` | 3（1 待确认） |
 | MachOObjCSectionC | `Sources/MachOObjCSectionC/` | 310（C） | 2026-12-05 | `34d2380` | 0 |
 | ObjCCodeReferences | `Sources/ObjCCodeReferences/` | 1,202 | 2026-12-05 | `34d2380` | 1（待确认） |
 | ObjCMetadataSource | `Sources/ObjCMetadataSource/` | 881 | 2026-12-05 | `34d2380` | 0 |
@@ -21,7 +21,7 @@
 
 - `objc-section` 按 [0010](../../Evolutions/0010-remove-objc-section-cli.md) 待删除，它的问题已裁决不修，轮转排在最后；删除后从表里移除。
 - 测试 target（`Tests/`，约 10,400 行）不单独深审，只在机械扫描与排除死代码时使用。
-- 「未结的严重问题」在修复后更新：2026-12-05 那轮的 #1–#7 已修（另修了修复时发现的多协议类型名问题），#13 已裁决不修；未结的是 #8、#9 与待确认的 #10–#12，见那轮报告末尾的「处理结果」。
+- 「未结的严重问题」在修复后更新：2026-12-05 那轮的 #1–#7 已修（另修了修复时发现的多协议类型名问题），#13 已裁决不修，#11 于 2026-12-09 修掉；未结的是 #8、#9 与待确认的 #10、#12，见那轮报告末尾的「处理结果」。
 
 **不审**：`Derived/`（Tuist 生成的 Info.plist 与 modulemap）、`.build/`、`Changelogs/`（发布说明）、`Documentations/`。
 

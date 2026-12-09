@@ -8,7 +8,7 @@
 
 import Foundation
 @_spi(Support) import MachOKit
-internal import FileIO
+internal import MachOKitExtensions
 
 extension MachOFile {
     public struct ObjectiveC: ObjCSectionRepresentable {
@@ -39,7 +39,7 @@ extension MachOFile.ObjectiveC {
         guard let fileSlice = machO._fileSliceForSection(section: __objc_imageinfo) else {
             return nil
         }
-        return try? fileSlice.read(offset: 0)
+        return fileSlice.read(offset: 0)
     }
 }
 
@@ -66,7 +66,7 @@ extension MachOFile.ObjectiveC {
 
         // A section that claims more bytes than the file holds reads as no
         // method lists.
-        guard let data = machO.fileHandle.readDataInFile(
+        guard let data = MappedFileBytes(of: machO).readDataInFile(
             offset: numericCast(__objc_methlist.offset + machO.headerStartOffset),
             length: __objc_methlist.size
         ) else {
@@ -311,11 +311,11 @@ extension MachOFile.ObjectiveC {
             .compactMap { unresolved in
                 guard let resolved = machO.resolveRebase(unresolved) else { return nil }
 
-                guard let (fileHandle, fileOffset) = machO.fileHandleAndOffset(forResolvedValue: resolved) else {
+                guard let (fileBytes, fileOffset) = machO.fileBytesAndOffset(forResolvedValue: resolved) else {
                     return nil
                 }
 
-                guard let layout: Categgory.Layout = fileHandle.read(offset: fileOffset) else { return nil }
+                guard let layout: Categgory.Layout = fileBytes.read(offset: fileOffset) else { return nil }
                 return .init(
                     layout: layout,
                     offset: numericCast(resolved.offset),
@@ -331,7 +331,7 @@ extension MachOFile.ObjectiveC {
         in machO: MachOFile
     ) -> [Class]? {
         guard let fileSlice = machO._fileSliceForSection(section: section),
-              let data = try? fileSlice.readData(
+              let data = fileSlice.readDataInFile(
                 offset: 0,
                 length: section.size
               ) else {
@@ -362,11 +362,11 @@ extension MachOFile.ObjectiveC {
             .compactMap { unresolved in
                 guard let resolved = machO.resolveRebase(unresolved) else { return nil }
 
-                guard let (fileHandle, fileOffset) = machO.fileHandleAndOffset(forResolvedValue: resolved) else {
+                guard let (fileBytes, fileOffset) = machO.fileBytesAndOffset(forResolvedValue: resolved) else {
                     return nil
                 }
 
-                guard let layout: Class.Layout = fileHandle.read(offset: fileOffset) else { return nil }
+                guard let layout: Class.Layout = fileBytes.read(offset: fileOffset) else { return nil }
                 return .init(
                     layout: layout,
                     offset: numericCast(resolved.offset)
@@ -411,11 +411,11 @@ extension MachOFile.ObjectiveC {
             .compactMap { unresolved in
                 guard let resolved = machO.resolveRebase(unresolved) else { return nil }
 
-                guard let (fileHandle, fileOffset) = machO.fileHandleAndOffset(forResolvedValue: resolved) else {
+                guard let (fileBytes, fileOffset) = machO.fileBytesAndOffset(forResolvedValue: resolved) else {
                     return nil
                 }
 
-                guard let layout: Protocol.Layout = fileHandle.read(offset: fileOffset) else { return nil }
+                guard let layout: Protocol.Layout = fileBytes.read(offset: fileOffset) else { return nil }
                 return .init(
                     layout: layout,
                     offset: numericCast(resolved.offset)
@@ -427,39 +427,40 @@ extension MachOFile.ObjectiveC {
 extension MachOFile {
     fileprivate func _fileSliceForSection(
         section: any SectionProtocol
-    ) -> File.FileSlice? {
+    ) -> MappedFileBytes? {
         let text: (any SegmentCommandProtocol)? = loadCommands.text64 ?? loadCommands.text
         guard let text else { return nil }
 
+        let fileBytes = MappedFileBytes(of: self)
         let maxFileOffsetToCheck = text.fileOffset + section.address - text.virtualMemoryAddress
-        let isWithinFileRange: Bool = fileHandle.size >= maxFileOffsetToCheck
+        let isWithinFileRange: Bool = fileBytes.size >= maxFileOffsetToCheck
 
         // 1) text.vmaddr < linkedit.vmaddr
         // 2) fileoff_diff <= vmaddr_diff
         // 3) If both exist in the same file
         //    text.fileoff < linkedit.fileoff <= text.fileoff + vmaddr_diff
-        // 4) if fileHandle.size < text.fileoff + vmaddr_diff
+        // 4) if the file's size < text.fileoff + vmaddr_diff
         //    both exist in the same file
 
         // The linkedit data in iOS is stored together in a separate, independent cache.
         // (.0x.linkeditdata)
+        //
+        // The file mapping the section's address is looked up among the cache's
+        // own files, whose mappings MachOKit made when it opened them: mapping
+        // it again took a descriptor per file, and a cache has 80-odd files.
         if isLoadedFromDyldCache && !isWithinFileRange {
-            guard let fullCache = self.fullCache,
-                  let fileOffset = fullCache.fileOffset(
-                    of: numericCast(section.address)
-                  ),
-                  let segment = fullCache.fileSegment(
-                    forOffset: fileOffset
-                  ) else {
+            guard let (cache, fileOffset) = cacheAndFileOffset(
+                for: numericCast(section.address)
+            ) else {
                 return nil
             }
-            return try? segment._file.fileSlice(
-                offset: numericCast(fileOffset) - segment.offset,
+            return MappedFileBytes(of: cache).slice(
+                offset: fileOffset,
                 length: section.size
             )
         } else {
-            return try? fileHandle.fileSlice(
-                offset: headerStartOffset + section.offset,
+            return fileBytes.slice(
+                offset: numericCast(headerStartOffset + section.offset),
                 length: section.size
             )
         }

@@ -166,7 +166,7 @@ extension ObjCClass64 {
         guard var resolved = machO.resolveRebase(unresolved) else { return nil }
         resolved.address &= FAST_DATA_MASK
 
-        guard let (fileHandle, fileOffset) = machO.fileHandleAndOffset(forAddress: resolved.address) else {
+        guard let (fileBytes, fileOffset) = machO.fileBytesAndOffset(forAddress: resolved.address) else {
             return nil
         }
 
@@ -179,7 +179,7 @@ extension ObjCClass64 {
             return nil
         }
 
-        guard let layout: ClassROData.Layout = fileHandle.read(offset: fileOffset) else { return nil }
+        guard let layout: ClassROData.Layout = fileBytes.read(offset: fileOffset) else { return nil }
         let classData = ClassROData(
             layout: layout,
             offset: offset

@@ -107,13 +107,13 @@ extension RelativeListListProtocol {
     }
 
     private func _entries(in machO: MachOFile) -> DataSequence<Entry.Layout>? {
-        guard let (fileHandle, fileOffset) = machO.fileHandleAndOffset(
+        guard let (fileBytes, fileOffset) = machO.fileBytesAndOffset(
             forOffset: numericCast(offset)
         ) else {
             return nil
         }
 
-        return fileHandle.readDataSequence(
+        return fileBytes.readDataSequence(
             offset: fileOffset + numericCast(MemoryLayout<Header>.size),
             numberOfElements: numericCast(header.count)
         )

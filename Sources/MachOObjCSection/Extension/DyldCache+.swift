@@ -8,28 +8,6 @@
 
 import Foundation
 @_spi(Support) import MachOKit
-#if compiler(>=6.0) || (compiler(>=5.10) && hasFeature(AccessLevelOnImport))
-internal import FileIO
-#else
-@_implementationOnly import FileIO
-#endif
-
-extension FileHandleHolder<any FileHandleIdentity & AnyObject, DyldCache.File> {
-    static let shared: FileHandleHolder<Owner, File> = .init()
-}
-
-extension DyldCache {
-    internal typealias File = MemoryMappedFile
-
-    var fileHandle: File {
-        FileHandleHolder.shared.fileHandle(
-            for: fileHandleIdentity,
-            initialize: {
-                try! .open(url: url, isWritable: false)
-            }
-        )
-    }
-}
 
 extension DyldCache {
     var fileStartOffset: UInt64 {

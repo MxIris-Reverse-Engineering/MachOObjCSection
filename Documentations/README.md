@@ -63,6 +63,7 @@ MachOObjCSection 的内部文档。新增或重命名任何文档都必须同步
 | [`SymbolLanguage.objectiveC` 在这里定义、加载时注册](Internal/ObjectiveCSymbolLanguage.md) | MachOKitExtensions 提案 0004 split-symbol-language 的配套。ObjC 符号名的判断规则从 MachOKitExtensions 搬来，`MachOObjCSectionC` 的 constructor 在镜像加载时向它的注册表登记 `.objectiveC`；为什么用 `@_cdecl`、怎么单独跑测试 |
 | [读损坏的二进制不崩溃、不卡死](Internal/DamagedBinaryReading.md) | 一组 bug 修复的记录，没有提案，来自 2026-12-05 的代码体检。被读的二进制里条目数、长度、名字指针或超类坏了，读取器原来会 `try!` / `preconditionFailure` 崩溃、读映射之外的内存，或沿成环的超类链永不返回。内容包括：读取辅助函数「列表读成空、单值读成 `nil`」的规则、只在映射内找 C 字符串的结尾、方法表遍历遇到对不上的表头就结束、超类链按类名防环、`>` 在 `<` 之前的类型名照原样打印，修复前后的对照，以及用现编 dylib 改字节、在子进程里抓崩溃的测试做法 |
 | [dyld cache 镜像查找表只存值](Internal/DyldCacheImageLookupLifetime.md) | 一次 bug 修复的记录，没有提案，来自 2026-12-05 的代码体检。按地址、按 ObjC header 序号查镜像的表挂在 cache 文件句柄上，原来存的 `MachOFile` 反过来持有句柄，读过的 cache 永不释放。内容包括：表里只存镜像路径与偏移、命中时现造 `MachOFile`，镜像在别的子 cache 文件里时怎么打开才不成环，测试怎么证明 cache 被释放，以及改动前后的耗时对比 |
+| [读字节只走 MachOKit 的映射](Internal/ReadingThroughMachOKitMapping.md) | 一次 bug 修复的记录，没有提案，关闭 2026-12-05 体检待确认的 #11。核心 target 原来为读过的每个文件另开一份内存映射、打开用 `try!`，macOS 27 的 cache 有 80 多个文件，`swift-section interface` 读 AVKit 等框架时在默认 256 个描述符下耗尽而退出。内容包括：一律经 `MappedFileBytes` 读 MachOKit 已有的映射、偏移口径不变、字节为什么要持有取自的实例、症状与根因、在子进程里压低描述符上限的测试做法，以及验证数据 |
 
 ## 发版
 

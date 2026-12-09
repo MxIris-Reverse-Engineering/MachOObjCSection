@@ -210,10 +210,10 @@ extension ObjCProtocolProtocol {
         let unresolved = unresolvedValue(of: .mangledName)
         guard let resolved = machO.resolveRebase(unresolved) else { return "" }
 
-        guard let (fileHandle, fileOffset) = machO.fileHandleAndOffset(forResolvedValue: resolved) else {
+        guard let (fileBytes, fileOffset) = machO.fileBytesAndOffset(forResolvedValue: resolved) else {
             return ""
         }
-        return fileHandle.readString(
+        return fileBytes.readString(
             offset: fileOffset
         ) ?? ""
     }
@@ -226,11 +226,11 @@ extension ObjCProtocolProtocol {
 
         guard let resolved = machO.resolveRebase(unresolved) else { return nil }
 
-        guard let (fileHandle, fileOffset) = machO.fileHandleAndOffset(forResolvedValue: resolved) else {
+        guard let (fileBytes, fileOffset) = machO.fileBytesAndOffset(forResolvedValue: resolved) else {
             return nil
         }
 
-        guard let header: ObjCProtocolList.Header = fileHandle.read(offset: fileOffset) else { return nil }
+        guard let header: ObjCProtocolList.Header = fileBytes.read(offset: fileOffset) else { return nil }
         let list = ObjCProtocolList(
             offset: numericCast(resolved.offset),
             header: header
@@ -277,7 +277,7 @@ extension ObjCProtocolProtocol {
         let unresolved = unresolvedValue(of: ._extendedMethodTypes)
         guard let resolved = machO.resolveRebase(unresolved) else { return nil }
 
-        guard let (fileHandle, fileOffset) = machO.fileHandleAndOffset(forResolvedValue: resolved) else {
+        guard let (fileBytes, fileOffset) = machO.fileBytesAndOffset(forResolvedValue: resolved) else {
             return nil
         }
 
@@ -286,17 +286,17 @@ extension ObjCProtocolProtocol {
         // through its rebase like the field that led here.
         let elementValue: UInt64
         if machO.is64Bit {
-            guard let element: UInt64 = fileHandle.read(offset: numericCast(fileOffset)) else { return nil }
+            guard let element: UInt64 = fileBytes.read(offset: numericCast(fileOffset)) else { return nil }
             elementValue = element
         } else {
-            guard let element: UInt32 = fileHandle.read(offset: numericCast(fileOffset)) else { return nil }
+            guard let element: UInt32 = fileBytes.read(offset: numericCast(fileOffset)) else { return nil }
             elementValue = numericCast(element)
         }
         guard elementValue != 0,
               let resolvedElement = machO.resolveRebase(
                   .init(fieldOffset: numericCast(resolved.offset), value: elementValue)
               ),
-              let (elementFileHandle, elementFileOffset) = machO.fileHandleAndOffset(forResolvedValue: resolvedElement) else {
+              let (elementFileHandle, elementFileOffset) = machO.fileBytesAndOffset(forResolvedValue: resolvedElement) else {
             return nil
         }
 
@@ -315,11 +315,11 @@ extension ObjCProtocolProtocol {
         let unresolved = unresolvedValue(of: ._demangledName)
         guard let resolved = machO.resolveRebase(unresolved) else { return nil }
 
-        guard let (fileHandle, fileOffset) = machO.fileHandleAndOffset(forResolvedValue: resolved) else {
+        guard let (fileBytes, fileOffset) = machO.fileBytesAndOffset(forResolvedValue: resolved) else {
             return nil
         }
 
-        return fileHandle.readString(
+        return fileBytes.readString(
             offset: fileOffset
         )
     }
@@ -348,11 +348,11 @@ extension ObjCProtocolProtocol {
 
         guard let resolved = machO.resolveRebase(unresolved) else { return nil }
 
-        guard let (fileHandle, fileOffset) = machO.fileHandleAndOffset(forResolvedValue: resolved) else {
+        guard let (fileBytes, fileOffset) = machO.fileBytesAndOffset(forResolvedValue: resolved) else {
             return nil
         }
 
-        guard let header: ObjCMethodList.Header = fileHandle.read(offset: fileOffset) else { return nil }
+        guard let header: ObjCMethodList.Header = fileBytes.read(offset: fileOffset) else { return nil }
         let list = ObjCMethodList(
             offset: numericCast(resolved.offset),
             header: header,
@@ -374,11 +374,11 @@ extension ObjCProtocolProtocol {
 
         guard let resolved = machO.resolveRebase(unresolved) else { return nil }
 
-        guard let (fileHandle, fileOffset) = machO.fileHandleAndOffset(forResolvedValue: resolved) else {
+        guard let (fileBytes, fileOffset) = machO.fileBytesAndOffset(forResolvedValue: resolved) else {
             return nil
         }
 
-        guard let header: ObjCPropertyList.Header = fileHandle.read(offset: fileOffset) else { return nil }
+        guard let header: ObjCPropertyList.Header = fileBytes.read(offset: fileOffset) else { return nil }
         let list = ObjCPropertyList(
             offset: numericCast(resolved.offset),
             header: header,

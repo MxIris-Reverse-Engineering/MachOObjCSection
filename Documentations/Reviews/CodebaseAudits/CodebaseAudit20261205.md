@@ -292,7 +292,8 @@ SwiftLint 告警按规则看，最多的是 `pattern_matching_keywords` 38、`fo
 | #6 类型名区间崩溃 | 已修 | `ObjectTypeNameRenderingTests.misorderedAngleBracketsDoNotTrap`、`misorderedAngleBracketsPrintAsAClassName` |
 | #7 `unsigned char` 渲染成 `BOOL` | 已修 | `ByteIvarRenderingTests` |
 | #8、#9 | 未修，留待之后决定 | — |
-| #10–#12 | 仍待确认 | — |
+| #10、#12 | 仍待确认 | — |
+| #11 打开映射文件用 `try!` | 已修（2026-12-09）：文件描述符耗尽时 `swift-section interface` 真的崩了。这几处另开的映射连同 `try!` 一起删掉，读字节改走 MachOKit 的映射，见[读字节只走 MachOKit 的映射](../../Internal/ReadingThroughMachOKitMapping.md) | `SharedFileMappingTests`：读宿主 cache 的十个框架、读一个独立文件，都不再多开描述符 |
 | #13 | 已裁决不修，见[已裁决清单](../../Internal/CodeReviewAdjudications.md) | — |
 
 #3–#5 改的是上游代码，已在 [例外清单](../../Internal/ObjCMetadataSourceGenericization.md) 登记，规则写进了 [读损坏的二进制不崩溃、不卡死](../../Internal/DamagedBinaryReading.md)。

@@ -122,10 +122,12 @@ let package = Package(
                 // (SPI `Support`). They replace this package's own helpers of
                 // the same names, which 0.55.0 made ambiguous. It still
                 // carries 0.52.105, which releases a file handle's identity
-                // together with the handle (`FileHandleHolder` keys the
-                // mapping of every file and dyld cache it reads on it), and
-                // reads an image without an export trie as exporting nothing.
-                from: "0.55.100"
+                // together with the handle, and reads an image without an
+                // export trie as exporting nothing. 0.55.102 hands over the
+                // bytes it mapped a file into (`fileBytes`, SPI `Support`),
+                // which every read of this package goes through instead of a
+                // mapping of its own.
+                from: "0.55.102"
             )
         ),
         .package(
@@ -140,10 +142,6 @@ let package = Package(
                 // the API diff reports.
                 from: "0.8.102"
             )
-        ),
-        .package(
-            url: "https://github.com/p-x9/swift-fileio.git",
-            from: "0.14.0"
         ),
         .package(
             local: .package(
@@ -166,8 +164,8 @@ let package = Package(
             remote: .package(
                 url: "https://github.com/MxIris-Reverse-Engineering/MachOKitExtensions",
                 // 1.1.1 builds each sub-cache of a dyld cache once and hands
-                // back the same instance on every lookup, which `fileHandle`
-                // keys its mapping on. 1.2.0 adds `resolveSelfBind(fileOffset:)`,
+                // back the same instance on every lookup, so a sub-cache file
+                // a read lands in is opened once. 1.2.0 adds `resolveSelfBind(fileOffset:)`,
                 // which `resolveRebase` needs for a pointer slot bound to the
                 // image's own export. 2.0.0 only adds the MachOReading and
                 // MachOResolving modules, which this package does not use, so
@@ -244,7 +242,6 @@ let package = Package(
                 // views; MachOKit's own methods walk the fixup chains on every call.
                 .product(name: "MachOKitExtensions", package: "MachOKitExtensions"),
                 .product(name: "MachOSymbols", package: "MachOKitExtensions"),
-                .product(name: "FileIO", package: "swift-fileio"),
                 .product(name: "ObjCDump", package: "swift-objc-dump"),
             ]
         ),
