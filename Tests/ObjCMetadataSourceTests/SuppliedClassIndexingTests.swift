@@ -294,10 +294,13 @@ enum StandInScenario {
         try await plainIndexer.prepare()
 
         // A class with every kind of member, whose superclass is a class of
-        // this image too.
+        // this image too. Not a Swift class: its information is read again
+        // below, and in image mode the Swift runtime can rewrite a Swift
+        // class's `class_ro_t` in between (`RuntimeLaidOutClassTests`).
         let sourceCandidate = plainIndexer.classNames.sorted().lazy.compactMap { className -> (ObjCClass64, ObjCClassInfo, String)? in
             guard let record = plainIndexer.classRecord(forName: className),
                   let objcClass = record.objcClass as? ObjCClass64,
+                  !objcClass.isSwift,
                   let info = plainIndexer.classInfoChain(forName: className)?.first,
                   !info.protocols.isEmpty, !info.ivars.isEmpty, !info.methods.isEmpty, !info.classMethods.isEmpty,
                   let superClassName = info.superClassName,

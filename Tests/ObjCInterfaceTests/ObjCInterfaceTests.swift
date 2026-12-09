@@ -429,3 +429,41 @@ struct ObjCInterfaceTests {
         #expect(!rendered.contains("offset: "))
     }
 }
+
+// MARK: - Classes Reading Alike
+
+extension ObjCInterfaceTests {
+    /// The classes of an image mapped into this process that read the same
+    /// whenever they are read: those with no Swift class along their chain.
+    ///
+    /// When the Swift runtime first initializes a Swift class whose layout
+    /// it settles at run time, it rewrites the class's `class_ro_t` in place
+    /// — the instance size and the ivar offsets — and any test in this
+    /// process can do that at any moment, for instance by first using
+    /// `JSONEncoder`. The Objective-C runtime never writes a mapped
+    /// `class_ro_t` — it copies one before changing it — and Foundation comes
+    /// from the dyld shared cache with its ivars already laid out. So a test
+    /// that renders a class more than once and compares the renderings reads
+    /// these classes from the image, and the others from the dyld cache file
+    /// (`FileFixture`). The same rule as
+    /// `ObjCOnDemandResolutionTests.classNamesReadingAlike(in:machO:)`.
+    static func classNamesReadingAlike(in indexer: ObjCInterfaceIndexer<MachOImage>, machO: MachOImage) -> Set<String> {
+        Set(indexer.classNames.filter { name in
+            guard let record = indexer.classRecord(forName: name) else { return false }
+            return chainHoldsNoSwiftClass(from: record.objcClass, in: machO)
+        })
+    }
+
+    private static func chainHoldsNoSwiftClass<Class: ObjCClassProtocol>(from objcClass: Class, in machO: MachOImage) -> Bool {
+        var visitedClassCount = 0
+        var machOAndClass: (MachOImage, Class)? = (machO, objcClass)
+        while let (currentMachO, currentClass) = machOAndClass {
+            guard !currentClass.isSwift else { return false }
+            visitedClassCount += 1
+            // No real chain is this long; a damaged one could loop.
+            guard visitedClassCount < 256 else { return false }
+            machOAndClass = currentMachO.objcSuperClass(of: currentClass)
+        }
+        return true
+    }
+}

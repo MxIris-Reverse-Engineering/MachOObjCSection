@@ -743,11 +743,20 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
     }
 
     /// The names along the class named `name`'s chain, the class itself
-    /// first, as ``classInfoChain(forName:in:)`` lists them — read by following
-    /// the superclass pointers, without parsing any member. A supplied
-    /// class's chain is followed by name as in
+    /// first — read by following the superclass pointers, without parsing any
+    /// member. A supplied class's chain is followed by name as in
     /// ``suppliedClassInfoChain(forName:in:)``. Empty when `name` is no class
     /// of this image.
+    ///
+    /// When the information of every class along the chain can be read, these
+    /// are the names of ``classInfoChain(forName:in:)``'s (or
+    /// ``suppliedClassInfoChain(forName:in:)``'s) elements, in the same order.
+    /// The walk itself does not read that information, so the two part where
+    /// it cannot be read: a superclass whose information cannot be read is
+    /// still named here, where ``classInfoChain(forName:in:)`` skips it and
+    /// ``suppliedClassInfoChain(forName:in:)`` stops before a supplied one;
+    /// and a class whose own information cannot be read still has its names
+    /// here, where both return `nil`.
     public func superclassNames(ofClassNamed name: String) -> [String] {
         if let record = classRecords[name] {
             return chainNames(of: record.objcClass, ownName: record.name)

@@ -21,6 +21,15 @@ internal import MachOKitExtensions
 /// The comparison runs over every class, protocol and category of Foundation,
 /// AppKit and CoreData mapped into this process, and of Foundation read from
 /// the dyld shared cache on disk.
+///
+/// A comparison of two readings made at different times — a reading against
+/// one a session kept, against the same parsed earlier one at a time, a chain
+/// against its superclass's chain parsed later — holds in file mode for every
+/// class, but in image mode only for the classes
+/// ``classNamesReadingAlike(in:machO:)`` returns: the Swift runtime can lay a
+/// Swift class out between the two readings (`RuntimeLaidOutClassTests`). The
+/// Swift classes are compared across readings in Foundation's file; reading
+/// AppKit and CoreData from the file too would take ten times as long.
 @Suite("ObjC on-demand resolution", .serialized)
 struct ObjCOnDemandResolutionTests {
     static let frameworkNames = ["Foundation", "AppKit", "CoreData"]
@@ -30,7 +39,7 @@ struct ObjCOnDemandResolutionTests {
     @Test("Every class's chain is the class's own information, then its superclasses'", arguments: frameworkNames)
     func classInfoChainsAreTheClassAndItsSuperclasses(frameworkName: String) async throws {
         let (indexer, machO) = try await PreparedIndexers.indexer(forFrameworkNamed: frameworkName)
-        Self.expectClassInfoChainsFollowRecords(in: indexer, machO: machO)
+        Self.expectClassInfoChainsFollowRecords(in: indexer, machO: machO, comparingParsedInfoOf: Self.classNamesReadingAlike(in: indexer, machO: machO))
     }
 
     @Test("Every protocol and category parsed on demand is what its record names", arguments: frameworkNames)
@@ -39,20 +48,28 @@ struct ObjCOnDemandResolutionTests {
         Self.expectProtocolAndCategoryInfosFollowRecords(in: indexer, machO: machO)
     }
 
+    /// Every class compared across readings, the Swift ones included.
     @Test("Parsing on demand from a dyld cache file follows the records")
     func dyldCacheFileFollowsRecords() async throws {
-        let cacheURL = try #require(DyldCache.host?.url)
-        let machO = try #require(try DyldCache(url: cacheURL).machOFile(by: .name("Foundation")))
-        let indexer = ObjCInterfaceIndexer(machO: machO, imagePath: machO.imagePath)
-        try await indexer.prepare()
+        let (indexer, machO) = try await PreparedIndexers.fileIndexer(forFrameworkNamed: "Foundation")
+        let classNames = Set(indexer.classNames)
 
-        Self.expectClassInfoChainsFollowRecords(in: indexer, machO: machO)
+        Self.expectClassInfoChainsFollowRecords(in: indexer, machO: machO, comparingParsedInfoOf: classNames)
         Self.expectProtocolAndCategoryInfosFollowRecords(in: indexer, machO: machO)
         Self.expectSuperclassNamesMatchChains(in: indexer)
+        Self.expectSessionMatchesNoSessionTwice(in: indexer, classNames: classNames)
+        await Self.expectConcurrentResolutionMatchesSequential(in: indexer, classNames: classNames)
+    }
 
-        let session = ObjCResolutionSession()
-        Self.expectSessionMatchesNoSession(in: indexer, session: session)
-        #expect(session.cachedValueCount > 0)
+    /// The filter the image-mode comparisons stand on keeps most classes and
+    /// drops the Swift ones.
+    @Test("The classes compared across readings in image mode are most of the image's", arguments: frameworkNames)
+    func classesReadingAlikeAreMostClasses(frameworkName: String) async throws {
+        let (indexer, machO) = try await PreparedIndexers.indexer(forFrameworkNamed: frameworkName)
+        let classNamesReadingAlike = Self.classNamesReadingAlike(in: indexer, machO: machO)
+        #expect(classNamesReadingAlike.count * 2 > indexer.classNames.count, "\(classNamesReadingAlike.count) of \(indexer.classNames.count)")
+        let swiftClassNames = indexer.classNames.filter { indexer.classRecord(forName: $0)?.isSwiftStable == true }
+        #expect(swiftClassNames.allSatisfy { !classNamesReadingAlike.contains($0) })
     }
 
     @Test("Nothing is found under a name the image does not have")
@@ -81,15 +98,8 @@ struct ObjCOnDemandResolutionTests {
     /// twice: the first pass fills it, the second reads from it.
     @Test("A session gives the same results as none, and keeps superclasses", arguments: frameworkNames)
     func sessionMatchesNoSession(frameworkName: String) async throws {
-        let (indexer, _) = try await PreparedIndexers.indexer(forFrameworkNamed: frameworkName)
-        let session = ObjCResolutionSession()
-
-        Self.expectSessionMatchesNoSession(in: indexer, session: session)
-        let cachedValueCount = session.cachedValueCount
-        #expect(cachedValueCount > 0)
-
-        Self.expectSessionMatchesNoSession(in: indexer, session: session)
-        #expect(session.cachedValueCount == cachedValueCount)
+        let (indexer, machO) = try await PreparedIndexers.indexer(forFrameworkNamed: frameworkName)
+        Self.expectSessionMatchesNoSessionTwice(in: indexer, classNames: Self.classNamesReadingAlike(in: indexer, machO: machO))
     }
 
     /// The session keeps a class's superclasses, not the class itself.
@@ -124,11 +134,18 @@ struct ObjCOnDemandResolutionTests {
     /// one. Run under `--sanitize=thread` as well.
     @Test("Parsing from many tasks at once, sharing a session, equals parsing one at a time", arguments: frameworkNames)
     func concurrentResolutionMatchesSequential(frameworkName: String) async throws {
-        let (indexer, _) = try await PreparedIndexers.indexer(forFrameworkNamed: frameworkName)
-        let classNames = indexer.classNames
+        let (indexer, machO) = try await PreparedIndexers.indexer(forFrameworkNamed: frameworkName)
+        await Self.expectConcurrentResolutionMatchesSequential(in: indexer, classNames: Self.classNamesReadingAlike(in: indexer, machO: machO))
+    }
+
+    private static func expectConcurrentResolutionMatchesSequential<MachO: ObjCMetadataSource>(
+        in indexer: ObjCInterfaceIndexer<MachO>,
+        classNames classNamesToCompare: Set<String>
+    ) async {
+        let classNames = indexer.classNames.filter(classNamesToCompare.contains)
         let protocolNames = indexer.protocolNames
         let categoryNames = indexer.categoryNames
-        let expected = SequentialResults(of: indexer)
+        let expected = SequentialResults(of: indexer, classNames: classNames)
         let session = ObjCResolutionSession()
 
         let mismatchingNames = await withTaskGroup(of: String?.self) { group in
@@ -172,8 +189,11 @@ struct ObjCOnDemandResolutionTests {
     func suppliedClassInfoChainsFollowNames() async throws {
         let (plainIndexer, machO) = try await PreparedIndexers.indexer(forFrameworkNamed: "Foundation")
 
+        // Read again below, so a chain the runtime cannot lay out in between.
+        let classNamesReadingAlike = Self.classNamesReadingAlike(in: plainIndexer, machO: machO)
         let sourceCandidate = plainIndexer.classNames.sorted().lazy.compactMap { className -> (ObjCClass64, ObjCClassInfo, String)? in
-            guard let record = plainIndexer.classRecord(forName: className),
+            guard classNamesReadingAlike.contains(className),
+                  let record = plainIndexer.classRecord(forName: className),
                   let objcClass = record.objcClass as? ObjCClass64,
                   let info = plainIndexer.classInfoChain(forName: className)?.first,
                   !info.protocols.isEmpty, !info.ivars.isEmpty, !info.methods.isEmpty,
@@ -286,18 +306,23 @@ struct ObjCOnDemandResolutionTests {
     /// directly: the first element is the class object parsed, the names are
     /// those the superclass pointers give, and when the superclass is a class
     /// of this image the rest of the chain is that class's own chain.
+    ///
+    /// The parsed information is compared with a second reading only for the
+    /// classes in `comparedClassNames`; the names and the record's fields,
+    /// which no runtime rewrites, for every class.
     private static func expectClassInfoChainsFollowRecords<MachO: ObjCMetadataSource>(
         in indexer: ObjCInterfaceIndexer<MachO>,
-        machO: MachO
+        machO: MachO,
+        comparingParsedInfoOf comparedClassNames: Set<String>
     ) {
         var comparedCount = 0
+        var parsedInfoComparedCount = 0
         var mismatchingNames: [String] = []
         for name in indexer.classNames {
             guard let record = indexer.classRecord(forName: name) else { continue }
             comparedCount += 1
             guard let chain = indexer.classInfoChain(forName: name),
                   let ownInfo = chain.first,
-                  ownInfo == machO.objcClassInfo(of: record.objcClass),
                   record.name == name,
                   ownInfo.name == name,
                   record.superclassName == ownInfo.superClassName,
@@ -305,6 +330,12 @@ struct ObjCOnDemandResolutionTests {
                   record.isSwiftStable == record.objcClass.isSwiftStable,
                   chain.map(\.name) == indexer.superclassNames(ofClassNamed: name)
             else {
+                mismatchingNames.append(name)
+                continue
+            }
+            guard comparedClassNames.contains(name) else { continue }
+            parsedInfoComparedCount += 1
+            if ownInfo != machO.objcClassInfo(of: record.objcClass) {
                 mismatchingNames.append(name)
                 continue
             }
@@ -316,6 +347,7 @@ struct ObjCOnDemandResolutionTests {
             }
         }
         #expect(comparedCount > 0)
+        #expect(parsedInfoComparedCount > 0)
         #expect(mismatchingNames.isEmpty, "\(mismatchingNames.count) of \(comparedCount) chains differ: \(mismatchingNames.prefix(10))")
     }
 
@@ -357,13 +389,33 @@ struct ObjCOnDemandResolutionTests {
         #expect(mismatchingNames.isEmpty, "\(mismatchingNames.count) of \(protocolNames.count + categoryNames.count) differ: \(mismatchingNames.prefix(10))")
     }
 
-    /// Everything parsed through `session` against the same parsed without one.
+    /// `expectSessionMatchesNoSession(in:classNames:session:)` twice over one
+    /// session: the second pass reads what the first kept, and keeps nothing
+    /// more.
+    private static func expectSessionMatchesNoSessionTwice<MachO: ObjCMetadataSource>(
+        in indexer: ObjCInterfaceIndexer<MachO>,
+        classNames: Set<String>
+    ) {
+        #expect(!classNames.isEmpty)
+        let session = ObjCResolutionSession()
+
+        Self.expectSessionMatchesNoSession(in: indexer, classNames: classNames, session: session)
+        let cachedValueCount = session.cachedValueCount
+        #expect(cachedValueCount > 0)
+
+        Self.expectSessionMatchesNoSession(in: indexer, classNames: classNames, session: session)
+        #expect(session.cachedValueCount == cachedValueCount)
+    }
+
+    /// Every protocol and category, and the classes in `classNames`, parsed
+    /// through `session` against the same parsed without one.
     private static func expectSessionMatchesNoSession<MachO: ObjCMetadataSource>(
         in indexer: ObjCInterfaceIndexer<MachO>,
+        classNames: Set<String>,
         session: ObjCResolutionSession
     ) {
         var mismatchingNames: [String] = []
-        for name in indexer.classNames where indexer.classInfoChain(forName: name, in: session) != indexer.classInfoChain(forName: name) {
+        for name in indexer.classNames where classNames.contains(name) && indexer.classInfoChain(forName: name, in: session) != indexer.classInfoChain(forName: name) {
             mismatchingNames.append(name)
         }
         for name in indexer.protocolNames where indexer.protocolInfo(forName: name, in: session) != indexer.protocolInfo(forName: name) {
@@ -389,6 +441,42 @@ struct ObjCOnDemandResolutionTests {
         #expect(mismatchingNames.isEmpty, "\(mismatchingNames.count) of \(comparedCount) differ: \(mismatchingNames.prefix(10))")
     }
 
+    // MARK: - Classes Reading Alike
+
+    /// The classes of an image mapped into this process that read the same
+    /// whenever they are read: those with no Swift class along their chain.
+    ///
+    /// When the Swift runtime first initializes a Swift class whose layout
+    /// it settles at run time, it rewrites the class's `class_ro_t` in place
+    /// — the instance size and the ivar offsets — and any test in this
+    /// process can do that at any moment, for instance by first using
+    /// `JSONEncoder`. The Objective-C runtime never writes a mapped
+    /// `class_ro_t` — it copies one before changing it — and the frameworks
+    /// read here come from the dyld shared cache with their ivars already
+    /// laid out. So a chain without a Swift class reads alike across
+    /// readings, while one with a Swift class is compared in file mode only.
+    static func classNamesReadingAlike(in indexer: ObjCInterfaceIndexer<MachOImage>, machO: MachOImage) -> Set<String> {
+        Set(indexer.classNames.filter { name in
+            guard let record = indexer.classRecord(forName: name) else { return false }
+            return chainHoldsNoSwiftClass(from: record.objcClass, in: machO)
+        })
+    }
+
+    /// Whether neither `objcClass` nor any superclass it reaches through
+    /// ``ObjCMetadataSource/objcSuperClass(of:)`` is a Swift class.
+    private static func chainHoldsNoSwiftClass<Class: ObjCClassProtocol>(from objcClass: Class, in machO: MachOImage) -> Bool {
+        var visitedClassCount = 0
+        var machOAndClass: (MachOImage, Class)? = (machO, objcClass)
+        while let (currentMachO, currentClass) = machOAndClass {
+            guard !currentClass.isSwift else { return false }
+            visitedClassCount += 1
+            // No real chain is this long; a damaged one could loop.
+            guard visitedClassCount < 256 else { return false }
+            machOAndClass = currentMachO.objcSuperClass(of: currentClass)
+        }
+        return true
+    }
+
     private static func readOnlyData(of objcClass: ObjCClass64, in image: MachOImage) -> ObjCClassROData64? {
         if let readOnlyData = objcClass.classROData(in: image) {
             return readOnlyData
@@ -400,15 +488,40 @@ struct ObjCOnDemandResolutionTests {
 
 // MARK: - Prepared Indexers
 
-/// One prepared indexer per framework for the whole suite: preparing AppKit
-/// takes seconds, and every test only reads.
+/// One prepared indexer per framework, mapped or read from the file, for the
+/// whole suite: preparing AppKit takes seconds, and every test only reads.
 private enum PreparedIndexers {
     private static let lock = NSLock()
 
     nonisolated(unsafe) private static var preparations: [String: Task<(ObjCInterfaceIndexer<MachOImage>, MachOImage), any Error>] = [:]
 
+    nonisolated(unsafe) private static var filePreparations: [String: Task<(ObjCInterfaceIndexer<MachOFile>, MachOFile), any Error>] = [:]
+
+    /// The framework mapped into this process.
     static func indexer(forFrameworkNamed frameworkName: String) async throws -> (indexer: ObjCInterfaceIndexer<MachOImage>, machO: MachOImage) {
         try await preparation(forFrameworkNamed: frameworkName).value
+    }
+
+    /// The framework read from the dyld shared cache on disk.
+    static func fileIndexer(forFrameworkNamed frameworkName: String) async throws -> (indexer: ObjCInterfaceIndexer<MachOFile>, machO: MachOFile) {
+        try await filePreparation(forFrameworkNamed: frameworkName).value
+    }
+
+    private static func filePreparation(forFrameworkNamed frameworkName: String) -> Task<(ObjCInterfaceIndexer<MachOFile>, MachOFile), any Error> {
+        lock.lock()
+        defer { lock.unlock() }
+        if let preparation = filePreparations[frameworkName] {
+            return preparation
+        }
+        let preparation = Task {
+            let cacheURL = try #require(DyldCache.host?.url)
+            let machO = try #require(try DyldCache(url: cacheURL).machOFile(by: .name(frameworkName)), "no \(frameworkName) in the dyld cache file")
+            let indexer = ObjCInterfaceIndexer(machO: machO, imagePath: machO.imagePath)
+            try await indexer.prepare()
+            return (indexer, machO)
+        }
+        filePreparations[frameworkName] = preparation
+        return preparation
     }
 
     private static func preparation(forFrameworkNamed frameworkName: String) -> Task<(ObjCInterfaceIndexer<MachOImage>, MachOImage), any Error> {
@@ -432,8 +545,9 @@ private enum PreparedIndexers {
 
 // MARK: - Sequential Results
 
-/// Every class's chain, protocol and category of an indexer parsed one at a
-/// time without a session, the reference the concurrent parsing is held to.
+/// The chains of the classes named, and every protocol and category of an
+/// indexer, parsed one at a time without a session: the reference the
+/// concurrent parsing is held to.
 private struct SequentialResults: Sendable {
     let classInfoChains: [String: [ObjCClassInfo]]
 
@@ -441,9 +555,9 @@ private struct SequentialResults: Sendable {
 
     let categoryInfos: [String: ObjCCategoryInfo]
 
-    init<MachO: ObjCMetadataSource>(of indexer: ObjCInterfaceIndexer<MachO>) {
+    init<MachO: ObjCMetadataSource>(of indexer: ObjCInterfaceIndexer<MachO>, classNames: [String]) {
         var classInfoChains: [String: [ObjCClassInfo]] = [:]
-        for name in indexer.classNames {
+        for name in classNames {
             classInfoChains[name] = indexer.classInfoChain(forName: name)
         }
         var protocolInfos: [String: ObjCProtocolInfo] = [:]
