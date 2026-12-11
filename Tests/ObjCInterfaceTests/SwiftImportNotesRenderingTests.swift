@@ -36,7 +36,7 @@ struct SwiftImportNotesRenderingTests {
 
     private static func sample() async throws -> Sample {
         let (indexer, machO) = try await ObjCInterfaceTests.SharedFixture.shared.load()
-        let classInfo = try #require(indexer.classGroup(forName: sampleClass)?.info.first)
+        let classInfo = try #require(indexer.classInfoChain(forName: sampleClass)?.first)
         let property = try #require(classInfo.properties.first)
         // A method with arguments, so the macro has to follow the last one.
         let instanceMethod = try #require(classInfo.methods.first { $0.name.hasSuffix(":") })
@@ -193,7 +193,7 @@ struct SwiftImportNotesRenderingTests {
         let builder = ObjCInterfaceBuilder(indexer: indexer, machO: machO)
         var protocolSample: (name: String, method: ObjCMethodInfo)?
         for protocolName in indexer.protocolNames.sorted() {
-            if let method = indexer.protocolGroup(forName: protocolName)?.info.methods.first {
+            if let method = indexer.protocolInfo(forName: protocolName)?.methods.first {
                 protocolSample = (protocolName, method)
                 break
             }
@@ -218,7 +218,7 @@ struct SwiftImportNotesRenderingTests {
         let builder = ObjCInterfaceBuilder(indexer: indexer, machO: machO)
         var categorySample: (name: String, method: ObjCMethodInfo)?
         for categoryName in indexer.categoryNames.sorted() {
-            if let method = indexer.categoryGroup(forName: categoryName)?.info.methods.first {
+            if let method = indexer.categoryInfo(forName: categoryName)?.methods.first {
                 categorySample = (categoryName, method)
                 break
             }

@@ -28,9 +28,12 @@ struct ObjCAPISnapshotBuilderTests {
         #expect(sampleClass.superClassName == "NSObject")
     }
 
+    /// Read from the dyld cache file: a mapped image can change between the
+    /// two readings, see `ObjCInterfaceTests.FileFixture`.
     @Test("Snapshot is deterministic and diffing it against itself is empty")
     func snapshotIsDeterministicAndSelfDiffIsEmpty() async throws {
-        let snapshotBuilder = try await Self.makeSnapshotBuilder()
+        let (indexer, _) = try await ObjCInterfaceTests.FileFixture.shared.load()
+        let snapshotBuilder = ObjCAPISnapshotBuilder(indexer: indexer)
         let firstSnapshot = snapshotBuilder.snapshot()
         let secondSnapshot = snapshotBuilder.snapshot()
         #expect(firstSnapshot == secondSnapshot)

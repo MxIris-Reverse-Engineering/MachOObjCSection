@@ -89,7 +89,7 @@ struct ExportedDeclarationsIndexingTests {
         )
         let indexer = ObjCInterfaceIndexer(machO: machO, imagePath: machO.imagePath, suppliedClasses: [suppliedClass])
         try await indexer.prepare()
-        try #require(indexer.suppliedClassGroup(forName: suppliedClass.name) != nil)
+        try #require(indexer.suppliedClassRecord(forName: suppliedClass.name) != nil)
         #expect(indexer.exportStatus(ofClassNamed: suppliedClass.name) == nil)
     }
 

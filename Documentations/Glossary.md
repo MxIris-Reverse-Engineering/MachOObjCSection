@@ -64,6 +64,17 @@ image 组演进里的一种记录：声明在一次跳变两侧都在，所在�
 - **主要出现在**：`Sources/ObjCDiffing/ObjCAPIEvolution.swift`、`ObjCAPIEvolutionBuilder.swift`
 - **延伸阅读**：[提案 0016](Evolutions/0016-objc-evolution-image-groups.md)
 
+### index record（索引记录）
+
+`ObjCInterfaceIndexer` 在 `prepare()` 之后为每个类、协议、category 与补充类留下的轻量值：`ObjCClassRecord`、
+`ObjCProtocolRecord`、`ObjCCategoryRecord`、`ObjCSuppliedClassRecord`。只有名字、读它用的元数据、父类名与协议名
+这类列出与建关系所需的东西，没有任何成员；成员在打印时经 `classInfoChain(forName:in:)` 等入口按需解析。不要与
+`ObjCDiffing` 的 `ObjCMemberRecord`（diff 用的成员记录）混淆。
+
+- **主要出现在**：`Sources/ObjCIndexing/ObjC*Record.swift`、`ObjCInterfaceIndexer.swift`
+- **延伸阅读**：[实现说明「索引只留记录，成员打印时才解析」](Internal/ObjCRenderingAndIndexingImplementation.md#索引只留记录成员打印时才解析)、
+  [使用指南](Guides/ObjCSectionCommandLine.md#库调用方索引只留记录成员打印时才解析)
+
 ### key namespace（键命名空间）
 
 `ObjCAPIKey` 的前缀约定：`class:` / `protocol:` / `category:`（容器）、
@@ -149,6 +160,16 @@ diff 与演进取同一 identity 的记录时先跳过协议副本，取类或 c
 
 - **主要出现在**：`ObjCMemberRecord.makeSuperclass(superclassName:)`
 
+### resolution session（解析会话）
+
+`ObjCResolutionSession`：调用方为一批打印建的一次性缓存，传给每次按需解析，记下解析过的父类的完整信息，以及经
+`protocolInfo(forName:in:)` 单独取过的协议，会话释放即全部释放。索引器自己不留这种缓存；会话不缓存被打印的类自身，
+也不缓存一个类采纳的协议——它们随类的 `.recursive` 解析就地展开。
+
+- **主要出现在**：`Sources/ObjCIndexing/ObjCResolutionSession.swift`、`ObjCInterfaceBuilder.swift` 各打印方法的
+  `session:` 参数、`ObjCAPISnapshotBuilder.module()`
+- **延伸阅读**：[实现说明「索引只留记录，成员打印时才解析」](Internal/ObjCRenderingAndIndexingImplementation.md#索引只留记录成员打印时才解析)
+
 ### supplied class（补充类）
 
 镜像里没有 class object、由宿主补充给 `ObjCInterfaceIndexer` 的类（`ObjCSuppliedClass`）。
@@ -156,8 +177,8 @@ diff 与演进取同一 identity 的记录时先跳过协议副本，取类或 c
 pattern 中的 `class_ro_t` 模板，`name` 为 NULL、ivar 偏移槽为空）、超类在开了 library evolution
 的别的模块里的类、超类是泛型的类（后两种经 `__objc_stublist` 的 class stub 注册）。找它们的
 `class_ro_t` 要读 Swift metadata，归宿主（MachOSwiftSection），本库只按宿主给的偏移、名字与超类名
-读。补充类进 `classNames`、事件、渲染与 API snapshot，但只能经 `suppliedClassGroup(forName:)` 查，
-`classGroup(forName:)` 对它返回 `nil`。不要与 class stub 本身混淆：stub 是 `__objc_stublist`
+读。补充类进 `classNames`、事件、渲染与 API snapshot，但只能经 `suppliedClassRecord(forName:)` 与
+`suppliedClassInfoChain(forName:in:)` 查，`classRecord(forName:)` 与 `classInfoChain(forName:in:)` 对它返回 `nil`。不要与 class stub 本身混淆：stub 是 `__objc_stublist`
 里那个不带元数据的占位记录，补充类是索引里的一个类。
 
 - **主要出现在**：`Sources/ObjCIndexing/ObjCSuppliedClass.swift`、`ObjCInterfaceIndexer.swift`、

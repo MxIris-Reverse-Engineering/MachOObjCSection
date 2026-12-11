@@ -12,6 +12,13 @@ import ObjCDump
 /// class, protocol and category of Foundation. RuntimeViewer's Find searches
 /// one marked rendering per declaration under whatever switches the user
 /// displays with, so this is the contract it stands on.
+///
+/// Each class is rendered many times over, and in image mode the Swift
+/// runtime laying a class out between two of the renderings would tell them
+/// apart: the classes `ObjCInterfaceTests.classNamesReadingAlike(in:machO:)`
+/// leaves out are read from the dyld cache file instead
+/// (`ObjCInterfaceTests.FileFixture`). Protocols and categories, which no
+/// runtime rewrites, are read from the image mapped into this process.
 @Suite("Marked ObjC interfaces")
 struct ObjCMarkedInterfaceTests {
     private typealias VisibilityOption = ObjCGenerationOptions.VisibilityOption
@@ -63,6 +70,13 @@ struct ObjCMarkedInterfaceTests {
         return (ObjCInterfaceBuilder(indexer: indexer, machO: machO), indexer)
     }
 
+    /// Foundation read from the dyld cache file, for the classes whose
+    /// renderings in the image can change between two readings.
+    private static func makeFileBuilder() async throws -> (builder: ObjCInterfaceBuilder<MachOFile>, indexer: ObjCInterfaceIndexer<MachOFile>) {
+        let (indexer, machO) = try await ObjCInterfaceTests.FileFixture.shared.load()
+        return (ObjCInterfaceBuilder(indexer: indexer, machO: machO), indexer)
+    }
+
     /// Compares every declaration's projections with its plain renderings
     /// and returns the first few that differ, described.
     private static func mismatches(
@@ -95,12 +109,25 @@ struct ObjCMarkedInterfaceTests {
 
     @Test("every class projects to its plain rendering under every switch combination")
     func classes() async throws {
-        let (builder, indexer) = try await Self.makeBuilder()
-        let mismatches = Self.mismatches(of: indexer.classNames) {
+        let (indexer, machO) = try await ObjCInterfaceTests.SharedFixture.shared.load()
+        let builder = ObjCInterfaceBuilder(indexer: indexer, machO: machO)
+        let classNamesReadingAlike = ObjCInterfaceTests.classNamesReadingAlike(in: indexer, machO: machO)
+        let imageMismatches = Self.mismatches(of: indexer.classNames.filter(classNamesReadingAlike.contains)) {
             builder.markedClassInterface(named: $0)
         } plain: {
             builder.classInterface(named: $0, options: $1)
         }
+
+        let (fileBuilder, fileIndexer) = try await Self.makeFileBuilder()
+        let fileClassNames = fileIndexer.classNames.filter { !classNamesReadingAlike.contains($0) }
+        #expect(!fileClassNames.isEmpty)
+        let fileMismatches = Self.mismatches(of: fileClassNames) {
+            fileBuilder.markedClassInterface(named: $0)
+        } plain: {
+            fileBuilder.classInterface(named: $0, options: $1)
+        }
+
+        let mismatches = imageMismatches + fileMismatches
         #expect(mismatches.isEmpty, "\(mismatches.joined(separator: "\n\n"))")
     }
 
@@ -151,10 +178,12 @@ struct ObjCMarkedInterfaceTests {
 
     @Test("a customized ivar offset comment and C type spelling project the same way")
     func transformedRendering() async throws {
-        let (builder, indexer) = try await Self.makeBuilder()
+        let (indexer, machO) = try await ObjCInterfaceTests.SharedFixture.shared.load()
+        let builder = ObjCInterfaceBuilder(indexer: indexer, machO: machO)
+        let classNamesReadingAlike = ObjCInterfaceTests.classNamesReadingAlike(in: indexer, machO: machO)
         let replacements: [ObjCPrimitiveTypePattern: String] = [.double: "CGFloat"]
         let offsetComment: @Sendable (Int) -> String = { "at byte \($0)" }
-        let classesWithIvars = indexer.classNames.filter { indexer.classGroup(forName: $0)?.info.first?.ivars.isEmpty == false }.prefix(200)
+        let classesWithIvars = indexer.classNames.filter { classNamesReadingAlike.contains($0) && indexer.classInfoChain(forName: $0)?.first?.ivars.isEmpty == false }.prefix(200)
         let mismatches = Self.mismatches(of: Array(classesWithIvars)) {
             builder.markedClassInterface(named: $0, cTypeReplacements: replacements, ivarOffsetCommentBuilder: offsetComment)
         } plain: {

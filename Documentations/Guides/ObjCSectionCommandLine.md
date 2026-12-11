@@ -1,7 +1,7 @@
 # objc-section 使用指南
 
-- **对应提案**: [0002](../Evolutions/0002-objc-machofile-genericization-and-cli.md)（dump / interface）、[0006](../Evolutions/0006-objc-api-diff-and-evolution.md)（snapshot / diff / evolution）、[0007](../Evolutions/0007-dump-sections-spelling-and-empty-diagnostics.md)（`--sections` 写法与空结果诊断）、[0009](../Evolutions/0009-objc-section-release-automation.md)（预编译二进制）、[0014](../Evolutions/0014-host-supplied-classes.md)（由宿主补充的类，库调用方）、[0015](../Evolutions/0015-objc-evolution-interface.md)（合并多个版本、带演进标注的头文件，库调用方）、[0016](../Evolutions/0016-objc-evolution-image-groups.md)（几个 image 当作一个 API 面，库调用方）、[0018](../Evolutions/0018-objc-exported-declarations-only.md)（只打印导出的声明，库调用方）、[给 ObjC 注释标出种类和各段的角色](../Evolutions/draft-objc-comment-structure-marking.md)（库调用方）
-- **最后更新**: 2026-10-31
+- **对应提案**: [0002](../Evolutions/0002-objc-machofile-genericization-and-cli.md)（dump / interface）、[0006](../Evolutions/0006-objc-api-diff-and-evolution.md)（snapshot / diff / evolution）、[0007](../Evolutions/0007-dump-sections-spelling-and-empty-diagnostics.md)（`--sections` 写法与空结果诊断）、[0009](../Evolutions/0009-objc-section-release-automation.md)（预编译二进制）、[0014](../Evolutions/0014-host-supplied-classes.md)（由宿主补充的类，库调用方）、[0015](../Evolutions/0015-objc-evolution-interface.md)（合并多个版本、带演进标注的头文件，库调用方）、[0016](../Evolutions/0016-objc-evolution-image-groups.md)（几个 image 当作一个 API 面，库调用方）、[0018](../Evolutions/0018-objc-exported-declarations-only.md)（只打印导出的声明，库调用方）、[给 ObjC 注释标出种类和各段的角色](../Evolutions/draft-objc-comment-structure-marking.md)（库调用方）、RuntimeViewer 的索引瘦身提案 `draft-index-memory-slimming`（索引只留记录、成员打印时才解析，库调用方）
+- **最后更新**: 2026-12-09
 
 这份文档写给两类人：用 `objc-section` 命令行导出 ObjC 头的人，以及直接调用
 `ObjCInterfaceIndexer` / `ObjCInterfaceBuilder` 处理磁盘上二进制的人。
@@ -299,6 +299,41 @@ private var indexer: ObjCInterfaceIndexer<MachOImage>
 func makeIndexer() -> ObjCInterfaceIndexer<MachOImage>
 ```
 
+## 库调用方：索引只留记录，成员打印时才解析
+
+2026-12-09 起（RuntimeViewer 提案 `draft-index-memory-slimming`「索引瘦身」），索引器在 `prepare()` 之后
+只留每个类、协议、category 的[索引记录](../Glossary.md#index-record索引记录)：名字、读它用的元数据、父类名与
+协议名，不再常驻任何成员。原来的 `ObjCClassGroup` 等四个元组与返回它们的查询已删除，换成：
+
+| 原来 | 现在 |
+|---|---|
+| `classGroup(forName:)?.objcClass`、`.info.first?.superClassName` 之类只为列出与建关系的读取 | `classRecord(forName:)`（`objcClass`、`superclassName`、`adoptedProtocolNames`、`isSwiftStable`） |
+| `classGroup(forName:)?.info`（类自身加超类链） | `classInfoChain(forName:in:)` |
+| `classGroup(forName:)?.info.map(\.name)` | `superclassNames(ofClassNamed:)`（不解析成员） |
+| `suppliedClassGroup(forName:)` | `suppliedClassRecord(forName:)`、`suppliedClassInfoChain(forName:in:)` |
+| `protocolGroup(forName:)` | `protocolRecord(forName:)`、`protocolInfo(forName:in:)` |
+| `categoryGroup(forName:)` | `categoryRecord(forName:)`、`categoryInfo(forName:in:)` |
+
+下面几条在签名里看不出来：
+
+- **每次取 info 都是现解析。** `classInfoChain(forName:in:)` 等入口每调一次就用 `.recursive` 解析一遍，
+  类还要连整条超类链。只为名字、父类名、协议名去取 info 是白费，读记录或 `superclassNames(ofClassNamed:)`。
+- **批量打印要自己建 `ObjCResolutionSession`。** 循环里逐个打印一个镜像的类而不带会话，每个类都重新解析
+  `NSObject` 这类公共超类，整轮慢得多（RuntimeViewer 实测逐个打印 AppKit 全部 ObjC 声明，不带会话比改前多约 75%）。
+  建一个会话、传给 `ObjCInterfaceBuilder` 各打印方法的 `session:` 或索引器的 `in:`，批次结束就放掉。索引器
+  自己不留任何缓存；会话也不留被打印的类自身，只留超类与协议。文件模式下带不带会话输出相同；镜像模式下见下面
+  「打印那一刻的运行时状态」一条。
+- **会话可以跨任务共用，不要跨批次长留。** 它加锁，同一镜像并发打印的几个任务可以共用一个。可它装着这一批
+  解析过的全部超类与协议，长留就把按需解析省下的内存又装了回去。
+- **镜像模式下读到的是打印那一刻的运行时状态。** Swift 运行时第一次初始化布局要到运行时才定的 Swift 类时，会就地
+  改写它的 ivar 列表与偏移；以前头文件反映的是 `prepare()` 那一刻，现在是打印那一刻。所以同一进程里前后两次打印
+  这类类可能不同（偏移从 0 或占位值变成真实值，读不出类型的 ivar 消失），两个依赖「打印两遍逐字节相同」的比较
+  （例如内容区与另一时刻建的语料）可能对不上。同一会话里先解析的那份超类胜出：一轮里运行时后来才改写的超类，在它的子类里仍按先前那份打印，单独打印这个超类
+  时读的却是改写后的，所以一轮内部也不保证处处一致。文件模式读的
+  是磁盘上的字节，不受影响；要稳定可复现的输出，就读文件。
+- **`machO` 要在索引器被查询期间一直可读。** 按需解析会回去读它，不只是 `prepare()` 时读一次：文件模式下
+  别提前关掉或放掉 `MachOFile` 背后的映射，镜像模式下别卸载镜像。
+
 ## 库调用方：没有 class object 的类由宿主补充
 
 带 ObjC 祖先的 Swift 类里有三种不在 `__objc_classlist`：泛型类，以及经 `__objc_stublist`
@@ -311,17 +346,18 @@ func makeIndexer() -> ObjCInterfaceIndexer<MachOImage>
   dyld cache 里的镜像是「未滑动地址减 `sharedRegionStart`」，`MachOImage` 是到镜像 header
   的距离。传错约定不会报错，只会读不出（被跳过）或读成别的数据。
 - **跳过不报错。** 名字为空、名字已被占用（class object 优先，补充类之间先到先得）、偏移处读不出
-  `class_ro_t` 的补充类都被静默跳过，`prepare()` 之后 `suppliedClassGroup(forName:)` 返回
+  `class_ro_t` 的补充类都被静默跳过，`prepare()` 之后 `suppliedClassRecord(forName:)` 返回
   `nil` 就是被跳过了。进度事件的总数在开始时只去掉空名字和重名的，所以宿主传错时
   `currentCount` 到不了 `totalCount`。
-- **两个查询入口分工。** 补充类进 `classNames`、事件、渲染与 API snapshot，但
-  `classGroup(forName:)` 对它返回 `nil`（`ObjCClassGroup` 要求一个 class object），要用
-  `suppliedClassGroup(forName:)`。只认 `classGroup` 的下游代码会把补充类当成不存在。
+- **两套查询入口分工。** 补充类进 `classNames`、事件、渲染与 API snapshot，但
+  `classRecord(forName:)` 与 `classInfoChain(forName:in:)` 对它返回 `nil`（`ObjCClassRecord` 要求一个
+  class object），要用 `suppliedClassRecord(forName:)` 与 `suppliedClassInfoChain(forName:in:)`。只认
+  `classRecord` 的下游代码会把补充类当成不存在；`superclassNames(ofClassNamed:)` 两种都认。
 - **名字原样使用，超类链按名字接。** 不读 RO 的 `name`（泛型模板里是 NULL）；超类链只在
   本索引里按名字接，遇到本镜像之外的名字即停，所以超类在别的镜像时 `stripOverrides`
   剥不到继承来的成员，镜像模式也一样。
 - **偏移未知的 ivar 的 `offset` 是 0，不是真实偏移。** 泛型类模板的 ivar 偏移由运行时按特化填，
-  这些 ivar 列在 `ivarNamesWithUnknownOffset` 里；渲染时偏移注释写 `offset: unknown`，
+  这些 ivar 列在 `ObjCSuppliedClassRecord.ivarNamesWithUnknownOffset` 里；渲染时偏移注释写 `offset: unknown`，
   不经过 `ivarOffsetCommentBuilder`。自己读 `ObjCClassInfo.ivars` 的调用方要先查这个集合。
 - **超类在别的模块里的类，category 要靠 `classStubOffset` 归位。** 超类在开了 library
   evolution 的别的模块里时，Swift 把类的 `@objc` 扩展编成 category，`cls` 指向 class stub

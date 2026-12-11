@@ -588,7 +588,7 @@ The generic parameter is inferred from the argument, so existing call sites need
 Places that *spell the type out* — a stored property, a declared return type — do:
 `ObjCInterfaceIndexer` becomes `ObjCInterfaceIndexer<MachOImage>`.
 
-Two differences between the modes are worth knowing before you trust the output:
+Three differences between the modes are worth knowing before you trust the output:
 
 - **A superclass chain read from a standalone file stops at the first superclass defined in
   another binary.** File mode can follow a superclass across binaries only within one dyld
@@ -598,6 +598,11 @@ Two differences between the modes are worth knowing before you trust the output:
   Objective-C runtime when it realizes a class, so it does not exist in a file at all.
   Exposing them generically would only create an interface that always returns `nil` in file
   mode. Callers that need them keep to the `MachOImage`-specific path.
+- **A loaded image is read as it is when a declaration is printed, not as it was when it was
+  indexed.** The Swift runtime rewrites the ivar list and offsets of a Swift class whose
+  layout it settles at run time the first time it initializes the class, so printing such a
+  class before and after it is first used can give two different headers in one process. A
+  file's bytes never change, so file mode prints the same every time.
 
 ## Command Line
 
@@ -719,8 +724,39 @@ protocol, category, struct and union names an image defines:
 ```swift
 indexer.classNames
 indexer.protocolNames
-indexer.classGroup(forName: "NSMutableString")
+indexer.classRecord(forName: "NSMutableString")?.superclassName   // "NSString"
+indexer.superclassNames(ofClassNamed: "NSMutableString")          // ["NSMutableString", "NSString", "NSObject"]
 ```
+
+What the index keeps of a class, protocol or category is a record — `ObjCClassRecord`,
+`ObjCProtocolRecord`, `ObjCCategoryRecord`, `ObjCSuppliedClassRecord`: its name, the
+metadata it is read from, and its superclass's and protocols' names. No member stays in
+memory once `prepare()` returns. The members are parsed when they are asked for, with the
+same options `prepare()` reads them with, so the result is what an index holding them would
+have returned:
+
+```swift
+indexer.classInfoChain(forName: "NSMutableString")   // the class, then each superclass
+indexer.protocolInfo(forName: "NSCopying")
+indexer.categoryInfo(forName: "NSString(NSPathUtilities)")
+```
+
+Printing many declarations in a row — a whole image, an API snapshot — would parse the same
+superclasses and protocols for every class that inherits or adopts them. Make one
+`ObjCResolutionSession` for the batch and pass it to every call; it keeps what it parsed of
+superclasses and protocols until you let it go. Reading a file, the output is the same with
+or without it; reading a loaded image, a superclass keeps the reading the session first took
+of it for the rest of the batch, even if the Swift runtime rewrote the class since (see
+*Files versus loaded images* above). The indexer keeps no such cache by itself:
+
+```swift
+let session = ObjCResolutionSession()
+for className in indexer.classNames {
+    _ = builder.classInterface(named: className, session: session)
+}
+```
+
+The session is safe to share between tasks printing the same image at once.
 
 Inheritance and protocol adoption are **not** stored. The indexer reports them as it walks,
 through the same `eventHandler` that carries progress, and folding them into whatever shape
@@ -747,9 +783,11 @@ try await indexer.prepare()
 
 Two properties of that stream are worth knowing before you rely on it:
 
-- **Relationship data travels only through the handler.** An indexer built without one keeps
-  no record of inheritance or adoption in any form. Omitting it while expecting relationships
-  fails silently — the code compiles, the walk runs, the relationships are simply gone.
+- **The events travel only through the handler.** An indexer built without one still keeps
+  each declaration's direct relationships in its record (`ObjCClassRecord.superclassName`,
+  the records' `adoptedProtocolNames`, `ObjCCategoryRecord.className`) and walks a class's
+  chain with `superclassNames(ofClassNamed:)`, but the event stream itself cannot be replayed
+  after `prepare()`: a caller that consumes it installs the handler at construction.
 - **Emission order is deterministic.** Every class-phase event precedes every category-phase
   event, classes follow the `__objc_classlist` walk and then the
   [supplied classes](#classes-with-no-class-object) in the order given, and each class
@@ -784,7 +822,7 @@ let indexer = ObjCInterfaceIndexer(
 )
 try await indexer.prepare()
 
-indexer.suppliedClassGroup(forName: "Module.MenuBarPanelWindow<A>")  // classGroup(forName:) is nil
+indexer.suppliedClassRecord(forName: "Module.MenuBarPanelWindow<A>")  // classRecord(forName:) is nil
 
 let builder = ObjCInterfaceBuilder(indexer: indexer, machO: machOFile)
 print(builder.classInterface(named: "Module.MenuBarPanelWindow<A>")?.string ?? "")

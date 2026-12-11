@@ -40,6 +40,39 @@ struct ObjCInterfaceTests {
         }
     }
 
+    /// Foundation read from the dyld shared cache on disk, prepared once.
+    ///
+    /// For a test that reads one image more than once and needs the same
+    /// answer each time. The indexer parses a declaration when it is asked
+    /// for, and in image mode it reads the class as it is at that moment: the
+    /// Swift runtime rewrites the `class_ro_t` of a class whose layout it
+    /// settles at run time when it first initializes the class, so two
+    /// readings of a mapped image in one process can differ. A file's bytes
+    /// do not change.
+    actor FileFixture {
+        static let shared = FileFixture()
+
+        private var cached: (indexer: ObjCInterfaceIndexer<MachOFile>, machO: MachOFile)?
+
+        enum FixtureError: Swift.Error {
+            case foundationFileUnavailable
+        }
+
+        func load() async throws -> (indexer: ObjCInterfaceIndexer<MachOFile>, machO: MachOFile) {
+            if let cached { return cached }
+            guard let cacheURL = DyldCache.host?.url,
+                  let machO = try DyldCache(url: cacheURL).machOFile(by: .name("Foundation"))
+            else {
+                throw FixtureError.foundationFileUnavailable
+            }
+            let indexer = ObjCInterfaceIndexer(machO: machO, imagePath: machO.imagePath)
+            try await indexer.prepare()
+            let loaded = (indexer, machO)
+            cached = loaded
+            return loaded
+        }
+    }
+
     private static func makeBuilder() async throws -> ObjCInterfaceBuilder<MachOImage> {
         let (indexer, machO) = try await SharedFixture.shared.load()
         return ObjCInterfaceBuilder(indexer: indexer, machO: machO)
@@ -211,7 +244,7 @@ struct ObjCInterfaceTests {
         // one, rather than assuming any particular class does.
         var target: (className: String, setterSelector: String)?
         for className in indexer.classNames {
-            guard let classInfo = indexer.classGroup(forName: className)?.info.first else { continue }
+            guard let classInfo = indexer.classInfoChain(forName: className)?.first else { continue }
             let methodNames = Set(classInfo.methods.map(\.name))
 
             for property in classInfo.properties where property.customSetter == nil {
@@ -249,7 +282,7 @@ struct ObjCInterfaceTests {
         // is. Matching without the colon would strip it.
         var target: (className: String, lookalikeSelector: String)?
         for className in indexer.classNames {
-            guard let classInfo = indexer.classGroup(forName: className)?.info.first else { continue }
+            guard let classInfo = indexer.classInfoChain(forName: className)?.first else { continue }
             let methodNames = Set(classInfo.methods.map(\.name))
 
             for property in classInfo.properties where property.customSetter == nil {
@@ -284,7 +317,7 @@ struct ObjCInterfaceTests {
 
         var target: (className: String, setterSelector: String)?
         for className in indexer.classNames {
-            guard let classInfo = indexer.classGroup(forName: className)?.info.first else { continue }
+            guard let classInfo = indexer.classInfoChain(forName: className)?.first else { continue }
             let methodNames = Set(classInfo.methods.map(\.name))
 
             for property in classInfo.properties
@@ -394,5 +427,43 @@ struct ObjCInterfaceTests {
 
         #expect(rendered.contains("at 0x"))
         #expect(!rendered.contains("offset: "))
+    }
+}
+
+// MARK: - Classes Reading Alike
+
+extension ObjCInterfaceTests {
+    /// The classes of an image mapped into this process that read the same
+    /// whenever they are read: those with no Swift class along their chain.
+    ///
+    /// When the Swift runtime first initializes a Swift class whose layout
+    /// it settles at run time, it rewrites the class's `class_ro_t` in place
+    /// — the instance size and the ivar offsets — and any test in this
+    /// process can do that at any moment, for instance by first using
+    /// `JSONEncoder`. The Objective-C runtime never writes a mapped
+    /// `class_ro_t` — it copies one before changing it — and Foundation comes
+    /// from the dyld shared cache with its ivars already laid out. So a test
+    /// that renders a class more than once and compares the renderings reads
+    /// these classes from the image, and the others from the dyld cache file
+    /// (`FileFixture`). The same rule as
+    /// `ObjCOnDemandResolutionTests.classNamesReadingAlike(in:machO:)`.
+    static func classNamesReadingAlike(in indexer: ObjCInterfaceIndexer<MachOImage>, machO: MachOImage) -> Set<String> {
+        Set(indexer.classNames.filter { name in
+            guard let record = indexer.classRecord(forName: name) else { return false }
+            return chainHoldsNoSwiftClass(from: record.objcClass, in: machO)
+        })
+    }
+
+    private static func chainHoldsNoSwiftClass<Class: ObjCClassProtocol>(from objcClass: Class, in machO: MachOImage) -> Bool {
+        var visitedClassCount = 0
+        var machOAndClass: (MachOImage, Class)? = (machO, objcClass)
+        while let (currentMachO, currentClass) = machOAndClass {
+            guard !currentClass.isSwift else { return false }
+            visitedClassCount += 1
+            // No real chain is this long; a damaged one could loop.
+            guard visitedClassCount < 256 else { return false }
+            machOAndClass = currentMachO.objcSuperClass(of: currentClass)
+        }
+        return true
     }
 }

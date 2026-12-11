@@ -80,17 +80,22 @@ struct SuppliedClassIndexingTests {
         suppliedClass: ObjCSuppliedClass
     ) throws {
         #expect(indexer.classNames == [suppliedClass.name])
-        let group = try #require(indexer.suppliedClassGroup(forName: suppliedClass.name))
-        let info = try #require(group.info.first)
-        #expect(group.info.count == 1)
+        let chain = try #require(indexer.suppliedClassInfoChain(forName: suppliedClass.name))
+        let record = try #require(indexer.suppliedClassRecord(forName: suppliedClass.name))
+        let info = try #require(chain.first)
+        #expect(chain.count == 1)
         #expect(info.name == suppliedClass.name)
         #expect(info.superClassName == "NSObject")
         #expect(info.instanceSize == 24)
         #expect(info.ivars.map(\.name) == ["knownField", "unknownField"])
         #expect(info.ivars.map(\.offset) == [8, 0])
-        #expect(group.ivarNamesWithUnknownOffset == ["unknownField"])
+        #expect(record.ivarNamesWithUnknownOffset == ["unknownField"])
         #expect(info.methods.map(\.name) == ["templateMethod"])
         #expect(info.classMethods.map(\.name) == ["templateClassMethod"])
+
+        // Read again, with a session, the template comes out the same.
+        #expect(indexer.suppliedClassInfoChain(forName: suppliedClass.name, in: ObjCResolutionSession()) == chain)
+        #expect(indexer.superclassNames(ofClassNamed: suppliedClass.name) == [suppliedClass.name])
     }
 
     // MARK: - Categories on a Class Stub
@@ -124,14 +129,20 @@ struct SuppliedClassIndexingTests {
         let categoryName = try #require(indexer.categoryNames.first)
         #expect(indexer.categoryNames.count == 1)
         #expect(categoryName.hasPrefix(StubCategoryFixture.suppliedClassName + "("))
-        let categoryInfo = try #require(indexer.categoryGroup(forName: categoryName)?.info)
+        let categoryInfo = try #require(indexer.categoryInfo(forName: categoryName))
         #expect(categoryInfo.className == StubCategoryFixture.suppliedClassName)
         #expect(categoryInfo.methods.map(\.name).contains("extensionMethod"))
+
+        // Parsed on demand, each goes under the name it was indexed under:
+        // the supplied class's, or the one its local symbol gives.
+        #expect(indexer.categoryRecord(forName: categoryName)?.className == StubCategoryFixture.suppliedClassName)
+        #expect(plainIndexer.categoryInfo(forName: plainCategoryName)?.uniqueName == plainCategoryName)
+        #expect(plainIndexer.categoryInfo(forName: plainCategoryName)?.methods == categoryInfo.methods)
         #expect(suppliedEvents.categoryConformances == [
             .init(targetClassName: StubCategoryFixture.suppliedClassName, protocolName: "StubCategoryFixtureProtocol", targetIsSwiftStable: true),
         ])
 
-        let classInfo = try #require(indexer.suppliedClassGroup(forName: StubCategoryFixture.suppliedClassName)?.info.first)
+        let classInfo = try #require(indexer.suppliedClassInfoChain(forName: StubCategoryFixture.suppliedClassName)?.first)
         #expect(classInfo.methods.map(\.name).contains("ownMethod"))
         #expect(!classInfo.methods.map(\.name).contains("extensionMethod"))
     }
@@ -148,6 +159,12 @@ struct SuppliedClassIndexingTests {
         try await indexer.prepare()
         #expect(indexer.categoryNames.count == 1)
         #expect(indexer.categoryNames.first?.hasPrefix(StubCategoryFixture.suppliedClassName + "(") == true)
+
+        // Stripped, only the supplied name lets the category be parsed again.
+        let categoryName = try #require(indexer.categoryNames.first)
+        let categoryInfo = try #require(indexer.categoryInfo(forName: categoryName))
+        #expect(categoryInfo.uniqueName == categoryName)
+        #expect(categoryInfo.className == StubCategoryFixture.suppliedClassName)
     }
 
     @Test("A supplied class without its stub leaves its categories as they were")
@@ -164,7 +181,7 @@ struct SuppliedClassIndexingTests {
         )
         try await indexer.prepare()
         #expect(indexer.categoryNames == plainIndexer.categoryNames)
-        #expect(indexer.suppliedClassGroup(forName: StubCategoryFixture.suppliedClassName) != nil)
+        #expect(indexer.suppliedClassRecord(forName: StubCategoryFixture.suppliedClassName) != nil)
     }
 
     // MARK: - Categories on a Class with Generic Ancestry
@@ -198,16 +215,17 @@ struct SuppliedClassIndexingTests {
         try await indexer.prepare()
         let categoryName = try #require(indexer.categoryNames.first)
         #expect(indexer.categoryNames.count == 1)
-        let categoryInfo = try #require(indexer.categoryGroup(forName: categoryName)?.info)
+        let categoryInfo = try #require(indexer.categoryInfo(forName: categoryName))
         #expect(categoryInfo.className == runtimeName)
         #expect(categoryInfo.methods.map(\.name).contains("extensionMethod"))
         #expect(events.categoryConformances == [
             .init(targetClassName: runtimeName, protocolName: "GenericAncestryCategoryFixtureProtocol", targetIsSwiftStable: true),
         ])
 
-        let classInfo = try #require(indexer.suppliedClassGroup(forName: runtimeName)?.info.first)
+        let classInfo = try #require(indexer.suppliedClassInfoChain(forName: runtimeName)?.first)
         #expect(classInfo.methods.map(\.name).contains("ownMethod"))
         #expect(!classInfo.methods.map(\.name).contains("extensionMethod"))
+        #expect(indexer.categoryRecord(forName: categoryName)?.className == runtimeName)
     }
 
     @Test("A class with generic ancestry supplied under another name parts from its category")
@@ -220,9 +238,9 @@ struct SuppliedClassIndexingTests {
             suppliedClasses: [try GenericAncestryCategoryFixture.suppliedClass(named: suppliedClassName)]
         )
         try await indexer.prepare()
-        #expect(indexer.suppliedClassGroup(forName: suppliedClassName) != nil)
+        #expect(indexer.suppliedClassRecord(forName: suppliedClassName) != nil)
         let categoryName = try #require(indexer.categoryNames.first)
-        #expect(indexer.categoryGroup(forName: categoryName)?.info.className == GenericAncestryCategoryFixture.runtimeName)
+        #expect(indexer.categoryInfo(forName: categoryName)?.className == GenericAncestryCategoryFixture.runtimeName)
     }
 
     // MARK: - Xcode Service
@@ -240,12 +258,12 @@ struct SuppliedClassIndexingTests {
         )
         try await indexer.prepare()
 
-        let panelWindow = try #require(indexer.suppliedClassGroup(forName: XcodeServiceFixture.menuBarPanelWindow.name)?.info.first)
+        let panelWindow = try #require(indexer.suppliedClassInfoChain(forName: XcodeServiceFixture.menuBarPanelWindow.name)?.first)
         #expect(panelWindow.superClassName == "NSPanel")
         #expect(panelWindow.methods.count == 9)
         #expect(panelWindow.classMethods.isEmpty)
 
-        let hostingView = try #require(indexer.suppliedClassGroup(forName: XcodeServiceFixture.menuBarLabelHostingView.name)?.info.first)
+        let hostingView = try #require(indexer.suppliedClassInfoChain(forName: XcodeServiceFixture.menuBarLabelHostingView.name)?.first)
         #expect(hostingView.methods.map(\.name) == ["layout", "viewWillDraw", "initWithCoder:"])
         #expect(hostingView.methods.map { machO.objcResolvedIMPAddress(forRawValue: $0.imp) } == [0x1_0002_7C68, 0x1_0002_7C78, 0x1_0002_7E80])
     }
@@ -276,18 +294,21 @@ enum StandInScenario {
         try await plainIndexer.prepare()
 
         // A class with every kind of member, whose superclass is a class of
-        // this image too.
-        let source = try #require(plainIndexer.classNames.sorted().lazy.compactMap { className -> (ObjCClass64, ObjCClassInfo, String)? in
-            guard let group = plainIndexer.classGroup(forName: className),
-                  let objcClass = group.objcClass as? ObjCClass64,
-                  let info = group.info.first,
+        // this image too. Not a Swift class: its information is read again
+        // below, and in image mode the Swift runtime can rewrite a Swift
+        // class's `class_ro_t` in between (`RuntimeLaidOutClassTests`).
+        let sourceCandidate = plainIndexer.classNames.sorted().lazy.compactMap { className -> (ObjCClass64, ObjCClassInfo, String)? in
+            guard let record = plainIndexer.classRecord(forName: className),
+                  let objcClass = record.objcClass as? ObjCClass64,
+                  !objcClass.isSwift,
+                  let info = plainIndexer.classInfoChain(forName: className)?.first,
                   !info.protocols.isEmpty, !info.ivars.isEmpty, !info.methods.isEmpty, !info.classMethods.isEmpty,
                   let superClassName = info.superClassName,
-                  plainIndexer.classGroup(forName: superClassName) != nil
+                  plainIndexer.classRecord(forName: superClassName) != nil
             else { return nil }
             return (objcClass, info, superClassName)
-        }.first)
-        let (sourceClass, sourceInfo, sourceSuperClassName) = source
+        }.first
+        let (sourceClass, sourceInfo, sourceSuperClassName) = try #require(sourceCandidate)
         let offsets = try readOnlyDataOffsets(sourceClass)
 
         func standIn(_ name: String, superClassName: String?, readOnlyDataOffset: Int? = nil, kind: ObjCSuppliedClass.Kind = .swiftClassWithResilientAncestry) -> ObjCSuppliedClass {
@@ -320,13 +341,13 @@ enum StandInScenario {
         #expect(Set(indexer.classNames) == Set(plainIndexer.classNames).union(indexedNames))
         #expect(indexer.classNames.count == plainIndexer.classNames.count + indexedNames.count)
         for name in indexedNames {
-            #expect(indexer.classGroup(forName: name) == nil, "\(name)")
-            #expect(indexer.suppliedClassGroup(forName: name) != nil, "\(name)")
+            #expect(indexer.classRecord(forName: name) == nil, "\(name)")
+            #expect(indexer.suppliedClassRecord(forName: name) != nil, "\(name)")
         }
 
         // Its own information is the source class's, under the given names.
-        let standIn = try #require(indexer.suppliedClassGroup(forName: "SuppliedStandIn"))
-        let standInInfo = try #require(standIn.info.first)
+        let standIn = try #require(indexer.suppliedClassRecord(forName: "SuppliedStandIn"))
+        let standInInfo = try #require(indexer.suppliedClassInfoChain(forName: "SuppliedStandIn")?.first)
         #expect(standIn.suppliedClass.superClassName == sourceSuperClassName)
         #expect(standInInfo.name == "SuppliedStandIn")
         #expect(standInInfo.superClassName == sourceSuperClassName)
@@ -338,11 +359,17 @@ enum StandInScenario {
         #expect(standInInfo.classMethods == sourceInfo.classMethods)
         #expect(standInInfo.instanceSize == sourceInfo.instanceSize)
         #expect(standIn.ivarNamesWithUnknownOffset.isEmpty)
+        #expect(standIn.superclassName == sourceSuperClassName)
+        #expect(standIn.adoptedProtocolNames == sourceInfo.protocols.map(\.name))
 
         // Chains, by name.
-        let superclassChain = try #require(plainIndexer.classGroup(forName: sourceSuperClassName)).info.map(\.name)
+        let superclassChain = try #require(plainIndexer.classInfoChain(forName: sourceSuperClassName)).map(\.name)
         func chain(_ name: String) -> [String]? {
-            indexer.suppliedClassGroup(forName: name)?.info.map(\.name)
+            let names = indexer.suppliedClassInfoChain(forName: name)?.map(\.name)
+            if let names {
+                #expect(indexer.superclassNames(ofClassNamed: name) == names, "\(name)")
+            }
+            return names
         }
         #expect(chain("SuppliedStandIn") == ["SuppliedStandIn"] + superclassChain)
         #expect(chain("SuppliedStandInSubclass") == ["SuppliedStandInSubclass", "SuppliedStandIn"] + superclassChain)
@@ -352,10 +379,10 @@ enum StandInScenario {
 
         // Skipped: an empty name, a name a class object took, a class_ro_t
         // that cannot be read.
-        #expect(indexer.suppliedClassGroup(forName: "") == nil)
-        #expect(indexer.suppliedClassGroup(forName: sourceInfo.name) == nil)
-        #expect(indexer.classGroup(forName: sourceInfo.name)?.info.first == sourceInfo)
-        #expect(indexer.suppliedClassGroup(forName: "SuppliedUnreadable") == nil)
+        #expect(indexer.suppliedClassRecord(forName: "") == nil)
+        #expect(indexer.suppliedClassRecord(forName: sourceInfo.name) == nil)
+        #expect(indexer.classInfoChain(forName: sourceInfo.name)?.first == sourceInfo)
+        #expect(indexer.suppliedClassRecord(forName: "SuppliedUnreadable") == nil)
 
         // Events: the listed classes' as before, then the supplied ones in the
         // order given, as Swift classes; the category phase as before.

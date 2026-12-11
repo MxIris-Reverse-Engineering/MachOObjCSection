@@ -116,8 +116,8 @@ struct SuppliedClassRenderingTests {
         let image = try #require(MachOImage(name: "Foundation"))
         let plainIndexer = ObjCInterfaceIndexer(machO: image, imagePath: image.imagePath)
         try await plainIndexer.prepare()
-        let sourceGroup = try #require(plainIndexer.classGroup(forName: "NSMutableString"))
-        let sourceClass = try #require(sourceGroup.objcClass as? ObjCClass64)
+        let sourceRecord = try #require(plainIndexer.classRecord(forName: "NSMutableString"))
+        let sourceClass = try #require(sourceRecord.objcClass as? ObjCClass64)
         let readOnlyData = try #require(StandInScenario.readOnlyData(of: sourceClass, in: image))
         let (metaclassImage, metaclass) = try #require(sourceClass.metaClass(in: image))
         let metaclassReadOnlyData = try #require(StandInScenario.readOnlyData(of: metaclass, in: metaclassImage))
@@ -130,7 +130,7 @@ struct SuppliedClassRenderingTests {
         )
         let indexer = ObjCInterfaceIndexer(machO: image, imagePath: image.imagePath, suppliedClasses: [standIn])
         try await indexer.prepare()
-        #expect((indexer.suppliedClassGroup(forName: standIn.name)?.info.count ?? 0) > 1)
+        #expect((indexer.suppliedClassInfoChain(forName: standIn.name)?.count ?? 0) > 1)
         #expect(Self.projectionMismatches(of: standIn.name, builder: ObjCInterfaceBuilder(indexer: indexer, machO: image)) == [])
     }
 
@@ -140,7 +140,7 @@ struct SuppliedClassRenderingTests {
         let snapshotBuilder = ObjCAPISnapshotBuilder(indexer: indexer)
 
         let moduleClass = try #require(snapshotBuilder.module().classes.first)
-        #expect(moduleClass == indexer.suppliedClassGroup(forName: suppliedClass.name)?.info.first)
+        #expect(moduleClass == indexer.suppliedClassInfoChain(forName: suppliedClass.name)?.first)
         #expect(snapshotBuilder.snapshot().classes.map(\.name) == [suppliedClass.name])
     }
 

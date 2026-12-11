@@ -6,7 +6,8 @@ import ObjCDump
 /// A pure pass-through structure — build one from a prepared
 /// `ObjCInterfaceIndexer` via `ObjCAPISnapshotBuilder` (in `ObjCInterface`),
 /// or assemble it by hand in tests. Each class entry must be the class's
-/// *own* declaration only (`ObjCClassGroup.info.first`), not the superclass
+/// *own* declaration only (the first element of
+/// `ObjCInterfaceIndexer.classInfoChain(forName:in:)`), not the superclass
 /// chain — inherited members belong to the superclass's own container, and
 /// including them here would double-report every superclass change.
 ///

@@ -13,7 +13,7 @@
   - 读单个值（`read(offset:)`、`read(offset:swapHandler:)`、`readDataInFile(offset:length:)`）失败时返回 `nil`。只保留返回可选值的版本，调用点一律 `guard let … else { return nil }`。
 - **读 C 字符串只在映射之内找结尾。** `MappedFileBytes.readString(offset:)` 先判偏移在文件内，再用 `memchr` 在到文件末尾为止的范围里找 NUL；找不到就是 `nil`，不读映射之外的内存。
 - **遍历 `__objc_methlist` 时，一张表的条目大小和它的种类对不上，就结束遍历**，不再 `preconditionFailure()`：下一张表从哪里开始已经无从判断。文件版和进程内版同样处理。
-- **沿超类链走，记下走过的类名**（`ObjCInterfaceIndexer.infoWithSuperclasses`）。遇到走过的名字就停；读不出名字的类也停，因为它既渲染不出来，也无从判断是不是已经走过。宿主补充的类那条路（同一文件的 `visitedClassNames`）原本就这样防环。
+- **沿超类链走，记下走过的类名**（原来在 `ObjCInterfaceIndexer.infoWithSuperclasses`；2026-12-09 索引改为按需解析后，在 `infoChain(of:in:keepsOwnInfoInSession:)` 与只读名字的 `chainNames(of:ownName:)`）。遇到走过的名字就停；读不出名字的类也停，因为它既渲染不出来，也无从判断是不是已经走过。宿主补充的类那条路（同一文件的 `visitedClassNames`）原本就这样防环。
 - **渲染对象类型时，名字里的 `>` 出现在第一个 `<` 之前，就当成普通类名**原样打印（`ObjCDump+SemanticString.swift` 的 `.object`），不再拼出下界大于上界的区间。
 
 打开文件本身的 `try!`（`MachOFile+.swift`、`DyldCache+.swift`、`FullDyldCache+.swift` 里的 `.open`）当时不在范围内，体检记为待确认（#11）；2026-12-09 文件描述符耗尽时真的崩了，连同这几处另开的映射一起删掉，见[读字节只走 MachOKit 的映射](ReadingThroughMachOKitMapping.md)。
