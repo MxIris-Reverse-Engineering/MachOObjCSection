@@ -80,7 +80,7 @@ objc-section              命令行
 >   [读损坏的二进制不崩溃、不卡死](DamagedBinaryReading.md)（读取辅助函数与约 30 处调用点），以及 2026-12-09 的
 >   [读字节只走 MachOKit 的映射](ReadingThroughMachOKitMapping.md)（删掉上游另开的映射，约 50 处调用点改名）。
 >
-> **2026-12-09 补记**：索引瘦身（RuntimeViewer 提案 `draft-index-memory-slimming`，见
+> **2026-12-09 补记**：索引瘦身（RuntimeViewer 提案 `0127-index-memory-slimming`，见
 > [ObjC 渲染层与索引层的实现说明](ObjCRenderingAndIndexingImplementation.md#索引只留记录成员打印时才解析)）
 > 改了 `Support/ObjCDump.swift` 上半部分的上游代码：建方法、属性、ivar 与协议数组的 48 处 `compactMap`
 > 与 2 个建 ivar 的 `for` 循环换成 `compactMapToExactCapacity`（共 50 个调用点），类一级展开协议的 4 处 `flatMap` 换成 `flatMapToExactCapacity`，两个辅助

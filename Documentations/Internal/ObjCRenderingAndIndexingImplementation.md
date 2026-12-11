@@ -211,7 +211,7 @@ phase 名去掉了 `ObjC` 前缀（`.indexingObjCSubclasses` → `.indexingSubcl
 
 ## 索引只留记录，成员打印时才解析
 
-2026-12-09 起（RuntimeViewer 提案 `draft-index-memory-slimming`「索引瘦身」，提案放在 RuntimeViewer 仓库的
+2026-12-09 起（RuntimeViewer 提案 `0127-index-memory-slimming`「索引瘦身」，提案放在 RuntimeViewer 仓库的
 `Documentations/Evolutions/`），索引器不再为每个类常驻完整的 `ObjCClassInfo`（全部方法、属性、ivar、递归展开的
 协议，连同整条父类链），协议与 category 也不再常驻 info。原来的 `ObjCClassGroup`、`ObjCProtocolGroup`、
 `ObjCCategoryGroup`、`ObjCSuppliedClassGroup` 与返回它们的 `classGroup(forName:)` 等四个查询已删除。
