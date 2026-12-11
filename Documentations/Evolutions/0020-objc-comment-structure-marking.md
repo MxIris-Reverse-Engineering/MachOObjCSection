@@ -1,16 +1,16 @@
-# Draft - 给 ObjC 注释标出种类和各段的角色
+# 0020 - 给 ObjC 注释标出种类和各段的角色
 
-- **状态**: In Progress
+- **状态**: Implemented
 - **创建日期**: 2026-10-31
-- **最后更新**: 2026-10-31
+- **最后更新**: 2026-12-12
 - **实现分支**: `feature/objc-comment-structure-marking`（worktree `.worktrees/MachOObjCSection-CommentStructureMarking`，
-  叠在 `feature/objc-exported-declarations-only` 上切）
+  叠在 `feature/objc-exported-declarations-only` 上切），2026-10-31 合入 `next`，随 0.8.206 发布
 - **配套文档**: 使用指南[「库调用方：标出注释的结构」](../Guides/ObjCSectionCommandLine.md#库调用方标出注释的结构)；术语表的
   [comment structure marking](../Glossary.md#comment-structure-marking注释结构标记)
 - **关联提案**: [0011](0011-visibility-regions.md)（标记模式：注释在其中各自带可见性条件）；RuntimeViewer 的
-  `draft-source-editor-comment-annotations`（使用方：SourceEditor 面板把注释画成标签）；swift-semantic-string 的
-  设计记录 `docs/AnnotationRegions.md`（提供 `AnnotationRegion`、`AnnotationSegment`、`AnnotatedAtom` 与分离入口，
-  草案）；MachOSwiftSection 在 Swift 一侧的同一改动（草案）
+  0064 `source-editor-comment-annotations`（使用方：SourceEditor 面板把注释画成标签）；swift-semantic-string 的
+  设计记录 `docs/AnnotationRegions.md`（提供 `AnnotationRegion`、`AnnotationSegment`、`AnnotatedAtom` 与分离入口）；
+  MachOSwiftSection 在 Swift 一侧的同一改动，它的 0084 `comment-structure`
 
 ## 摘要
 
@@ -192,3 +192,4 @@ pin。它发布之前，本地构建用 `swift package edit swift-semantic-strin
 | 2026-10-31 | 实现完成，等 swift-semantic-string 发版、抬依赖下限后再收尾 | 现在只能对着它本地的 `next` 构建；本库的 tag 不能早于它发版。 |
 | 2026-10-31 | swift-semantic-string 0.6.0 发布，依赖下限抬到 0.6.0，`Package.resolved` 只动这一个 pin | 与 0.4.0 那次一样单独一个提交；只用远端依赖验证，与 CI 一致。 |
 | 2026-10-31 | 实现完成，待用户看过后收尾 | — |
+| 2026-12-12 | 取号 0020，状态改 Implemented | 本案 2026-10-31 已合入 `next`、随 0.8.206 发布，之后各版都带着它，一直没回退，只是提案停在「待用户看过后收尾」；用户要求把没收尾的工作全部收尾。取号时 origin 上共享分支的最大编号是 0019。这次只改文档，不另跑验证。文档：使用指南「库调用方：标出注释的结构」与术语 comment structure marking 当初已随实现写好并登记在头部「配套文档」，不另写实现说明，也没有新术语要登记 |

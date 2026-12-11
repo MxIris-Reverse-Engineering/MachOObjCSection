@@ -36,7 +36,7 @@ MachOObjCSection 的内部文档。新增或重命名任何文档都必须同步
 | [0017](Evolutions/0017-objc-duplicate-member-selection.md) | 同一容器里的重复成员按来源取舍，内容相同的不再告警 | Implemented |
 | [0018](Evolutions/0018-objc-exported-declarations-only.md) | 只打印导出的 ObjC 声明，导出判断改按地址 | Implemented |
 | [0019](Evolutions/0019-objc-evolution-ivar-field-annotations.md) | 合并头文件里 struct 与 union 类型的 ivar 逐字段标注变化 | Implemented |
-| [draft](Evolutions/draft-objc-comment-structure-marking.md) | 给 ObjC 注释标出种类和各段的角色 | In Progress |
+| [0020](Evolutions/0020-objc-comment-structure-marking.md) | 给 ObjC 注释标出种类和各段的角色 | Implemented |
 
 ## 使用指南
 

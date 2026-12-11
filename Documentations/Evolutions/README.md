@@ -43,7 +43,7 @@
 | [0017](0017-objc-duplicate-member-selection.md) | 同一容器里的重复成员按来源取舍，内容相同的不再告警 | Implemented |
 | [0018](0018-objc-exported-declarations-only.md) | 只打印导出的 ObjC 声明，导出判断改按地址 | Implemented |
 | [0019](0019-objc-evolution-ivar-field-annotations.md) | 合并头文件里 struct 与 union 类型的 ivar 逐字段标注变化 | Implemented |
-| [draft](draft-objc-comment-structure-marking.md) | 给 ObjC 注释标出种类和各段的角色 | In Progress |
+| [0020](0020-objc-comment-structure-marking.md) | 给 ObjC 注释标出种类和各段的角色 | Implemented |
 | [cross-repository MachOSwiftSection 0088](https://github.com/MxIris-Reverse-Engineering/MachOSwiftSection/blob/next/Documentations/Evolutions/0088-machofile-performance.md) | 离线读取追平进程内：由 MachOSwiftSection 维护唯一提案；本库的部分是 dyld cache 里按地址、按 header 序号找镜像，每个 cache 只建一次表 | Implemented |
 | [cross-repository MachOSwiftSection 0096](https://github.com/MxIris-Reverse-Engineering/MachOSwiftSection/blob/next/Documentations/Evolutions/0096-swift-first-imported-declarations.md) | Swift 实现的类，导入声明以 Swift 一侧为准：由 MachOSwiftSection 维护唯一提案；本库的部分是头文件按宿主给的 Swift 导入标注（`ObjCSwiftImportNotes`）打出 `NS_REFINED_FOR_SWIFT` | Implemented |
 | [cross-repository MachOSwiftSection 0105](https://github.com/MxIris-Reverse-Engineering/MachOSwiftSection/blob/next/Documentations/Evolutions/0105-swift-type-indexing-package.md) | 类型索引独立成 swift-type-indexing 包：由 MachOSwiftSection 维护唯一提案；本库的部分是新 target `ObjCTypeIndexing`（`ObjCDeclaredTypeNames` 给 `TypeDatabase` 当私有类型的归属来源，SDK 的 API notes 转成 `ObjCSwiftImportNotes`），`ObjCSwiftImportNotes` 加 `NS_SWIFT_NAME` 与类、协议本身的标注，协议与 category 入口也接标注；两个宏改打成 swift-semantic-string 0.7.0 的 `Macro`，用 Xcode 的宏色。随 0.8.209 发布 | Implemented |

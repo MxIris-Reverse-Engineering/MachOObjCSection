@@ -24,7 +24,7 @@ MachOSwiftSection 的同名开关在 `SwiftDeclarationPrintConfiguration` 上。
 
 - **主要出现在**：`Sources/ObjCDeclarationRendering/ObjCComment.swift`、
   `Sources/ObjCDeclarationRendering/AnnotationRegion+ObjCCommentKinds.swift`
-- **延伸阅读**：[提案「给 ObjC 注释标出种类和各段的角色」](Evolutions/draft-objc-comment-structure-marking.md)、
+- **延伸阅读**：[提案「给 ObjC 注释标出种类和各段的角色」](Evolutions/0020-objc-comment-structure-marking.md)、
   [使用指南](Guides/ObjCSectionCommandLine.md#库调用方标出注释的结构)
 
 ### evolution interface（演进合并头文件）
