@@ -605,6 +605,45 @@ builder.addVersion(
   `ObjCEvolutionInterfaceError.singleImageVersionsMixedWithImageGroups`。
 - **合并头文件的开头多几行 Image group 图例。** 每个 image 一行存在位图，按它在轴上首次出现的顺序排，与报告头部相同。
 
+## 库调用方：从别的镜像借结构体的字段名
+
+方法与属性的类型编码不带字段名（`{CGPoint=dd}`），只有实例变量的带（`{CGPoint="x"d"y"d}`）。所以一个镜像只在
+方法签名里用到的结构体，打印出来字段是 `x0`、`x1`：Foundation 的 `struct CGPoint` 是 `double x0; double x1;`，
+AppKit 有 `NSView._frame` 这样的实例变量，打印的就是 `double x; double y;`。2026-12-15 起（RuntimeViewer 提案
+「ObjC 结构体从整个 shared cache 借字段名」），打印列出的结构体或联合体时，只要有一个字段没名字，就按下面的顺序
+找名字：
+
+1. **本镜像实例变量里嵌套的定义。** `prepare()` 顺带收下，不用调用方做任何事。例如镜像里只有 `CGRect` 实例变量、
+   `CGPoint` 只出现在方法签名里时，`CGPoint` 取 `CGRect` 里嵌着的 `x`、`y`。
+2. **调用方交来的 `ObjCFieldNameIndex`。** 用别的镜像的实例变量收集，典型做法是整个 dyld shared cache：
+
+```swift
+import ObjCIndexing
+import ObjCInterface
+
+// 收一次、多处复用；本机 cache 在 Ultra 上 release 约 1.7 秒
+let fieldNameIndex = ObjCFieldNameIndex(harvestingInstanceVariablesOf: FullDyldCache.host?.machOFiles() ?? [])
+
+let builder = ObjCInterfaceBuilder(indexer: indexer, machO: foundation, fieldNameIndex: fieldNameIndex)
+builder.structInterface(named: "CGPoint")   // struct CGPoint { double x; double y; }
+```
+
+不想经 builder 的，`ObjCInterfaceIndexer.structSemanticString(forName:context:fieldNameIndex:)` 与
+`unionSemanticString` 也收同一个参数。
+
+几条在签名里看不出来的规则：
+
+- **按「结构体还是联合体、tag、内存布局」对应。** 布局不看字段名、对象的类名与 block 签名，指针指向的结构体只看
+  tag；数组长度、修饰符与位宽要相同。同名而布局不同（多是 C++ 模板实例）的不借。
+- **有歧义就不借。** 同一 tag 与布局在收集结果里有两套以上字段名时（例如 `unfair_lock` 有 `m_lock` 与 `_lock`），
+  照旧打印 `x0`：错的名字比 `x0` 更误导。
+- **整份字段一起换。** 只要有一个字段没名字，整份字段都换成借来的那一份，嵌套匿名结构体的字段名与对象类名也一并带来。
+  所有字段都已有名字的定义不动；全是位域的定义本来就不列出。
+- **本镜像优先。** 两处都有名字时用本镜像的，交来的结果只补本镜像没有的。
+- **只改打印。** 索引器存的定义仍是编码原样，`structNames` / `unionNames`、`containsStruct(named:)`、API 快照与
+  diff 都不受影响，列出哪些定义也不变。`ObjCEvolutionInterfaceBuilder` 的合并头文件只用到第 1 条，不收外来结果。
+- **结果只由收集的镜像决定。** 同一份收集结果打印同一个定义，每次都一样，与镜像的读取顺序无关。
+
 ## 不建议 conform `ObjCMetadataSource`
 
 这个协议的预期实现者只有 `MachOFile` 和 `MachOImage` 两个，都由本库提供。

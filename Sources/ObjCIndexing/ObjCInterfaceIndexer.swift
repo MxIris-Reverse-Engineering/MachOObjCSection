@@ -100,6 +100,23 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
             fields.count { $0.name != nil }
         }
 
+        /// This definition with its fields named from `fieldNameIndexes` when
+        /// at least one of its fields has no name: the first index that names
+        /// its tag and layout gives every field. A definition whose fields are
+        /// all named, and one no index names, is returned unchanged.
+        func namingFields(isStruct: Bool, from fieldNameIndexes: [ObjCFieldNameIndex]) -> CStructOrUnion {
+            guard numberOfHasNameFields < fields.count else { return self }
+            let type: ObjCType = isStruct
+                ? .struct(name: name, fields: fields)
+                : .union(name: name, fields: fields)
+            for fieldNameIndex in fieldNameIndexes {
+                if let namedFields = fieldNameIndex.namedFields(for: type) {
+                    return CStructOrUnion(name: name, fields: namedFields)
+                }
+            }
+            return self
+        }
+
         @SemanticStringBuilder
         func semanticString(isStruct: Bool, context: ObjCRenderingContext<MachO>) -> SemanticString {
             Keyword(isStruct ? "struct" : "union")
@@ -156,6 +173,14 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
 
     @Mutex
     private var unions: [String: CStructOrUnion] = [:]
+
+    /// The named struct and union definitions in this image's own instance
+    /// variables, nested ones included — those of the supplied classes too.
+    /// A listed definition with an unnamed field takes its names from here
+    /// before it looks at an index the caller passes; see
+    /// ``structSemanticString(forName:context:fieldNameIndex:)``.
+    @Mutex
+    private var ownFieldNameIndex = ObjCFieldNameIndex()
 
     @Mutex
     private var classExportStatuses: [String: ObjCExportStatus] = [:]
@@ -234,8 +259,10 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
 
     /// Parse this indexer's Mach-O image (`machO`, bound at `init`) into the
     /// data store: a record of every class / protocol / category, the C
-    /// struct / union definitions harvested from their type encodings, and
-    /// the export verdicts of the listed classes.
+    /// struct / union definitions harvested from their type encodings, the
+    /// named definitions nested in the instance variables (which name the
+    /// fields of a listed definition when it prints), and the export verdicts
+    /// of the listed classes.
     ///
     /// Each class, protocol and category is parsed in full once, with the
     /// options the on-demand parsing uses; its relationships and type
@@ -281,6 +308,7 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
         var suppliedClassRecordByName: [String: ObjCSuppliedClassRecord] = [:]
         var protocolRecordByName: [String: ObjCProtocolRecord] = [:]
         var categoryRecordByName: [String: ObjCCategoryRecord] = [:]
+        var fieldNameIndex = ObjCFieldNameIndex()
 
         // One pass over the export trie, then a set lookup per class.
         let exportIndex = ObjCExportIndex(machO: machO)
@@ -426,6 +454,7 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
             for ivar in objcClassInfo.ivars {
                 if let type = ivar.type {
                     setObjCType(type)
+                    fieldNameIndex.harvestInstanceVariable(type: type)
                 }
             }
 
@@ -487,6 +516,7 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
             for ivar in suppliedClassInfo.ivars {
                 if let type = ivar.type {
                     setObjCType(type)
+                    fieldNameIndex.harvestInstanceVariable(type: type)
                 }
             }
 
@@ -632,6 +662,7 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
 
         structs = structsByName
         unions = unionsByName
+        ownFieldNameIndex = fieldNameIndex
         classExportStatuses = classExportStatusByName
         storedExportIndex = exportIndex
         classRecords = classRecordByName
@@ -956,12 +987,46 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
     /// The rendered interface of the C `struct` named `name`, or `nil` if
     /// absent. The `context` is supplied by the caller because it depends on
     /// per-request generation options.
-    public func structSemanticString(forName name: String, context: ObjCRenderingContext<MachO>) -> SemanticString? {
-        structs[name]?.semanticString(isStruct: true, context: context)
+    ///
+    /// A method's or a property's type encoding names no field, so a struct
+    /// this image only passes around is listed with unnamed fields, which
+    /// print as `x0`, `x1`, …. When at least one field of the definition has
+    /// no name, its fields are taken from, in this order:
+    ///
+    /// 1. the named definitions nested in this image's own instance
+    ///    variables — `CGPoint` inside a `CGRect` ivar — which ``prepare()``
+    ///    collected;
+    /// 2. `fieldNameIndex`, what the caller collected elsewhere, typically
+    ///    from the instance variables of every image of a dyld shared cache.
+    ///
+    /// The first that names the definition's tag and layout with one set of
+    /// names gives every field, nested names and object class names
+    /// included (``ObjCFieldNameIndex/namedFields(for:)``). A definition whose
+    /// fields are all named prints as it is. Only the printing changes: the
+    /// definition stays as the encodings spell it, so ``structNames``,
+    /// ``containsStruct(named:)`` and the API snapshots built from this index
+    /// do not depend on either source.
+    public func structSemanticString(
+        forName name: String,
+        context: ObjCRenderingContext<MachO>,
+        fieldNameIndex: ObjCFieldNameIndex = ObjCFieldNameIndex()
+    ) -> SemanticString? {
+        structs[name]?
+            .namingFields(isStruct: true, from: [ownFieldNameIndex, fieldNameIndex])
+            .semanticString(isStruct: true, context: context)
     }
 
-    public func unionSemanticString(forName name: String, context: ObjCRenderingContext<MachO>) -> SemanticString? {
-        unions[name]?.semanticString(isStruct: false, context: context)
+    /// The rendered interface of the C `union` named `name`, or `nil` if
+    /// absent. Unnamed fields are named as
+    /// ``structSemanticString(forName:context:fieldNameIndex:)`` names them.
+    public func unionSemanticString(
+        forName name: String,
+        context: ObjCRenderingContext<MachO>,
+        fieldNameIndex: ObjCFieldNameIndex = ObjCFieldNameIndex()
+    ) -> SemanticString? {
+        unions[name]?
+            .namingFields(isStruct: false, from: [ownFieldNameIndex, fieldNameIndex])
+            .semanticString(isStruct: false, context: context)
     }
 
 }
