@@ -57,9 +57,22 @@ public struct ObjCInterfaceBuilder<MachO: ObjCMetadataSource> {
     /// ``ObjCDeclarationRendering/ObjCRenderingContext/marksCommentStructure``.
     public let marksCommentStructure: Bool
 
-    public init(indexer: ObjCInterfaceIndexer<MachO>, machO: MachO, marksCommentStructure: Bool = false) {
+    /// Field names collected outside the indexed image — typically from the
+    /// instance variables of every image of the dyld shared cache it is in —
+    /// for the struct and union definitions this builder prints whose fields
+    /// the image itself does not name. Empty by default. See
+    /// ``ObjCIndexing/ObjCInterfaceIndexer/structSemanticString(forName:context:fieldNameIndex:)``.
+    public let fieldNameIndex: ObjCFieldNameIndex
+
+    public init(
+        indexer: ObjCInterfaceIndexer<MachO>,
+        machO: MachO,
+        fieldNameIndex: ObjCFieldNameIndex = ObjCFieldNameIndex(),
+        marksCommentStructure: Bool = false
+    ) {
         self.indexer = indexer
         self.machO = machO
+        self.fieldNameIndex = fieldNameIndex
         self.marksCommentStructure = marksCommentStructure
     }
 
@@ -650,6 +663,9 @@ public struct ObjCInterfaceBuilder<MachO: ObjCMetadataSource> {
 
     /// The rendered definition of the C `struct` named `name`, or `nil` when
     /// the indexed image's type encodings never mentioned it.
+    ///
+    /// A definition with an unnamed field takes its names from the image's
+    /// own instance variables first, then from ``fieldNameIndex``.
     public func structInterface(
         named name: String,
         options: ObjCGenerationOptions = .default,
@@ -662,12 +678,14 @@ public struct ObjCInterfaceBuilder<MachO: ObjCMetadataSource> {
                 options: options,
                 cTypeReplacements: cTypeReplacements,
                 ivarOffsetCommentBuilder: ivarOffsetCommentBuilder
-            )
+            ),
+            fieldNameIndex: fieldNameIndex
         )
     }
 
     /// The rendered definition of the C `union` named `name`, or `nil` when
-    /// the indexed image's type encodings never mentioned it.
+    /// the indexed image's type encodings never mentioned it. Unnamed fields
+    /// are named as in ``structInterface(named:options:cTypeReplacements:ivarOffsetCommentBuilder:)``.
     public func unionInterface(
         named name: String,
         options: ObjCGenerationOptions = .default,
@@ -680,7 +698,8 @@ public struct ObjCInterfaceBuilder<MachO: ObjCMetadataSource> {
                 options: options,
                 cTypeReplacements: cTypeReplacements,
                 ivarOffsetCommentBuilder: ivarOffsetCommentBuilder
-            )
+            ),
+            fieldNameIndex: fieldNameIndex
         )
     }
 

@@ -3,7 +3,7 @@
 - **对应提案**: [0001](../Evolutions/0001-objc-rendering-and-indexing-downstreaming.md)
 - **后续订正**: [0005](../Evolutions/0005-adopt-frameworktoolbox-utilities.md) 推翻了 0001 关于
   Linux 与 FrameworkToolbox 的两条判断，本文相应两节已更新
-- **最后更新**: 2026-12-09
+- **最后更新**: 2026-12-15
 
 这份文档记录 0001 落地过程中那些**从代码本身看不出来**的决策：为什么某条看起来更简单的路走不通，
 以及哪些地方与提案的设想不一致。提案是决策快照，保持原貌；实际实现的偏差记在这里。
@@ -267,6 +267,42 @@ file 模式不受影响。要在索引时冻结这些类，就得另存它们的
 常驻量从约 364 MB 降到约 227 MB（这个数字也含同一提案在 MachOSwiftSection 一侧的收紧）。AppKit 的语料构建（整轮
 一个会话）多约 5%；经 RuntimeViewer 引擎打开一个类，p50 从约 0.45 ms 升到约 1.1 ms；不建会话、逐个打印全部 ObjC
 声明的总耗时多约 75%，每个类都重新解析整条父类链。
+
+## 结构体定义的字段名从哪来
+
+2026-12-15 起（RuntimeViewer 提案「ObjC 结构体从整个 shared cache 借字段名」，提案放在 RuntimeViewer 仓库的
+`Documentations/Evolutions/`），打印列出的结构体与联合体时可以从别处借字段名。
+
+**列出的定义从哪来，没变。** `prepare()` 的 `setObjCType` 记下本镜像实例变量、方法与属性的类型里出现的顶层结构体和
+联合体，同一 tag 留有名字字段最多的那份，全是位域的不记，不递归进字段、数组元素与指针。方法与属性的编码不带字段名，
+所以只在方法签名里出现的定义字段全没名字，`CStructOrUnion.semanticString` 按位置打印成 `x<序号>`。
+
+**名字从哪借。** 两个 `ObjCFieldNameIndex`（`Sources/ObjCIndexing/ObjCFieldNameIndex.swift`，收集、布局判等与歧义规则
+都在那个类型的文档注释里）：
+
+- **`ownFieldNameIndex`**：`prepare()` 在 `setObjCType` 处理实例变量的同一处，把已经解码好的类型交给
+  `harvestInstanceVariable(type:)`，列表里的类与补充类都收，不再读一遍镜像；方法、属性、category 不收。它递归进字段、
+  数组元素与指针，所以 `CGRect` 实例变量里嵌着的 `CGPoint` 也有了名字。与其余存储一样是 `@Mutex`，在 `prepare()` 结束时
+  整体写入。
+- **调用方交来的**：`ObjCInterfaceBuilder.init(indexer:machO:fieldNameIndex:marksCommentStructure:)` 存下，
+  `structInterface` / `unionInterface` 传给索引器的 `structSemanticString` / `unionSemanticString`。
+
+**何时借。** 只在打印时（`CStructOrUnion.namingFields(isStruct:from:)`）：定义至少有一个字段没名字，就按 `ownFieldNameIndex`、
+交来的结果的顺序问 `namedFields(for:)`，第一个给出答案的整份字段替换；都没有就原样打印。
+
+**何时不借。**
+
+- 所有字段都已有名字：不问任何收集结果，哪怕别处的名字不同。
+- 收集结果里同一 tag 与布局有两套以上字段名，或只有布局不同的同名定义：`namedFields(for:)` 返回 `nil`，照旧打印 `x0`。
+- 内联展开的结构体（类、协议声明里没单独列出的）不经这里，不变。
+
+**为什么只改打印、不改 `structs` / `unions`。** 这两张表喂 `structNames`、`containsStruct(named:)`（决定内联展开还是只写
+名字）、`ObjCAPISnapshotBuilder` 与 diff。快照与 diff 比较的是编码本身，借来的名字会制造与二进制无关的差异；列出的定义
+集合也必须不变，宿主的侧栏、语料按它列对象。所以借名只发生在 `structSemanticString` / `unionSemanticString` 里，存储原样。
+
+**为什么本镜像优先。** 本镜像的名字出自同一个二进制，与它自己的编码一定相符；外来结果是别的镜像的说法，只在本镜像
+说不出时补上。合并头文件（`ObjCEvolutionInterfaceBuilder`）直接调索引器、不传外来结果，因此只多出本镜像嵌套定义带来的
+名字，不随收集范围变化。
 
 ## 已知遗留：setter 选择器少一个冒号
 
