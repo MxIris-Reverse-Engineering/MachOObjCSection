@@ -153,6 +153,17 @@ struct FieldNameIndexRenderingTests {
         #expect(notBorrowed == plain, "names of another layout are not taken")
     }
 
+    @Test("A struct whose tag and layout are seen with two sets of names keeps its unnamed fields")
+    func structDefinitionIgnoresAmbiguousSuppliedNames() async throws {
+        let (indexer, machO) = try await HostCacheFixture.shared.indexer(forFrameworkNamed: "Foundation")
+        let plain = try #require(ObjCInterfaceBuilder(indexer: indexer, machO: machO).structInterface(named: "CGPoint")?.string)
+
+        let ambiguous = Self.suppliedIndex(harvesting: [#"{CGPoint="x"d"y"d}"#, #"{CGPoint="horizontal"d"vertical"d}"#])
+        let printed = try #require(ObjCInterfaceBuilder(indexer: indexer, machO: machO, fieldNameIndex: ambiguous).structInterface(named: "CGPoint")?.string)
+        #expect(printed == plain, "two sets of names for one layout name nothing")
+        #expect(printed.contains("double x0;"))
+    }
+
     @Test("Foundation's CGPoint prints its names once the whole host cache is harvested")
     func foundationStructTakesNamesFromHostCacheHarvest() async throws {
         let (indexer, machO) = try await HostCacheFixture.shared.indexer(forFrameworkNamed: "Foundation")
