@@ -100,6 +100,13 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
             fields.count { $0.name != nil }
         }
 
+        /// Whether the encodings show this definition is a C++ class: its tag
+        /// carries template arguments, or a field is a virtual table pointer
+        /// or names a C++ record (``ObjCType/namesCPlusPlusRecord``).
+        var namesCPlusPlusRecord: Bool {
+            name.contains("<") || fields.contains(where: \.namesCPlusPlusRecord)
+        }
+
         /// This definition with its fields named from `fieldNameIndexes` when
         /// at least one of its fields has no name: the first index that names
         /// its tag and layout gives every field. A definition whose fields are
@@ -173,6 +180,14 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
 
     @Mutex
     private var unions: [String: CStructOrUnion] = [:]
+
+    /// The names in ``structs`` and ``unions`` whose definitions the
+    /// encodings show to be C++ classes; see ``isCPlusPlusStruct(named:)``.
+    @Mutex
+    private var cPlusPlusStructNames: Set<String> = []
+
+    @Mutex
+    private var cPlusPlusUnionNames: Set<String> = []
 
     /// The named struct and union definitions in this image's own instance
     /// variables, nested ones included — those of the supplied classes too.
@@ -303,6 +318,8 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
     public func prepare() async throws {
         var structsByName: [String: CStructOrUnion] = [:]
         var unionsByName: [String: CStructOrUnion] = [:]
+        var cPlusPlusStructNameSet: Set<String> = []
+        var cPlusPlusUnionNameSet: Set<String> = []
         var classExportStatusByName: [String: ObjCExportStatus] = [:]
         var classRecordByName: [String: ObjCClassRecord] = [:]
         var suppliedClassRecordByName: [String: ObjCSuppliedClassRecord] = [:]
@@ -319,6 +336,12 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
                 if let name {
                     let newStruct = CStructOrUnion(name: name, fields: fields ?? [])
                     guard !newStruct.hasBitFieldOnly else { return }
+                    // Every definition of the tag is judged, not only the
+                    // one kept: one spelled without fields would hide what
+                    // a fuller one shows.
+                    if newStruct.namesCPlusPlusRecord {
+                        cPlusPlusStructNameSet.insert(name)
+                    }
                     if let existStruct = structsByName[name] {
                         if existStruct.numberOfHasNameFields < newStruct.numberOfHasNameFields {
                             structsByName[name] = newStruct
@@ -331,6 +354,9 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
                 if let name {
                     let newUnion = CStructOrUnion(name: name, fields: fields ?? [])
                     guard !newUnion.hasBitFieldOnly else { return }
+                    if newUnion.namesCPlusPlusRecord {
+                        cPlusPlusUnionNameSet.insert(name)
+                    }
                     if let existUnion = unionsByName[name] {
                         if existUnion.numberOfHasNameFields < newUnion.numberOfHasNameFields {
                             unionsByName[name] = newUnion
@@ -662,6 +688,8 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
 
         structs = structsByName
         unions = unionsByName
+        cPlusPlusStructNames = cPlusPlusStructNameSet
+        cPlusPlusUnionNames = cPlusPlusUnionNameSet
         ownFieldNameIndex = fieldNameIndex
         classExportStatuses = classExportStatusByName
         storedExportIndex = exportIndex
@@ -982,6 +1010,26 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
 
     public func containsUnion(named name: String) -> Bool {
         unions[name] != nil
+    }
+
+    /// Whether the type encodings show that the `struct` named `name` is a C++
+    /// class: its tag carries template arguments, or somewhere in its fields —
+    /// nested definitions, array elements and pointees included — is a tag
+    /// with template arguments or a virtual table pointer (`_vptr$…`).
+    /// Every definition of the tag the encodings spell counts, not only the
+    /// one ``structSemanticString(forName:context:fieldNameIndex:)`` prints.
+    ///
+    /// `false` for a name the image has no struct of, and for a definition the
+    /// encodings cannot tell from C — a C++ class without either encodes as a
+    /// C struct would, so `false` does not say the struct is C.
+    public func isCPlusPlusStruct(named name: String) -> Bool {
+        cPlusPlusStructNames.contains(name)
+    }
+
+    /// Whether the type encodings show that the `union` named `name` is a C++
+    /// one, judged as ``isCPlusPlusStruct(named:)`` judges a struct.
+    public func isCPlusPlusUnion(named name: String) -> Bool {
+        cPlusPlusUnionNames.contains(name)
     }
 
     /// The rendered interface of the C `struct` named `name`, or `nil` if
