@@ -345,8 +345,9 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
                     let newStruct = CStructOrUnion(name: name, fields: fields ?? [])
                     guard !newStruct.hasBitFieldOnly else { return }
                     // Every definition of the tag is judged, not only the
-                    // one kept: one spelled without fields would hide what
-                    // a fuller one shows.
+                    // one kept: the one kept is chosen by its named fields,
+                    // and another spelling may expand a templated member the
+                    // kept one does not.
                     if newStruct.namesCPlusPlusRecord {
                         cPlusPlusStructNameSet.insert(name)
                     }
