@@ -3,7 +3,7 @@
 - **对应提案**: [0001](../Evolutions/0001-objc-rendering-and-indexing-downstreaming.md)
 - **后续订正**: [0005](../Evolutions/0005-adopt-frameworktoolbox-utilities.md) 推翻了 0001 关于
   Linux 与 FrameworkToolbox 的两条判断，本文相应两节已更新
-- **最后更新**: 2026-12-15
+- **最后更新**: 2026-12-17
 
 这份文档记录 0001 落地过程中那些**从代码本身看不出来**的决策：为什么某条看起来更简单的路走不通，
 以及哪些地方与提案的设想不一致。提案是决策快照，保持原貌；实际实现的偏差记在这里。
@@ -303,6 +303,62 @@ file 模式不受影响。要在索引时冻结这些类，就得另存它们的
 **为什么本镜像优先。** 本镜像的名字出自同一个二进制，与它自己的编码一定相符；外来结果是别的镜像的说法，只在本镜像
 说不出时补上。合并头文件（`ObjCEvolutionInterfaceBuilder`）直接调索引器、不传外来结果，因此只多出本镜像嵌套定义带来的
 名字，不随收集范围变化。
+
+## C++ 记录的判定与只打印成员
+
+2026-12-17 起（RuntimeViewer 提案「ObjC 类型编码里的 C++ 类型并入 C++ 分组」，`cplusplus-records-from-objc-encodings`，
+提案放在 RuntimeViewer 仓库的 `Documentations/Evolutions/`），索引器能说出哪些列出的结构体与联合体是 C++ 类，并能只打印
+它们花括号之间的字段。RuntimeViewer 据此把这些记录从 C 分组移进 C++ 分组，在 C++ 类的页面上打印数据成员。
+
+**判定规则。** `ObjCType.namesCPlusPlusRecord`（`Sources/ObjCIndexing/ObjCType+CPlusPlusRecord.swift`）递归地看一个类型：
+
+- `.struct` / `.union`：tag 含 `<`，或任一字段满足 `ObjCField.namesCPlusPlusRecord`（字段名以 `_vptr$` 开头，或字段类型
+  满足本规则）；
+- `.pointer` / `.array` / `.modified`：看所指、元素或被修饰的类型；
+- 其余类型：假。
+
+`CStructOrUnion.namesCPlusPlusRecord` 对一份定义做同样的判断。`prepare()` 的 `setObjCType` 在写入 `structs` / `unions` 的
+同一处，把判为 C++ 的名字记进 `cPlusPlusStructNames` / `cPlusPlusUnionNames` 两个 `@Mutex` 集合，`isCPlusPlusStruct(named:)`
+/ `isCPlusPlusUnion(named:)` 只查集合。
+
+**为什么这两样就够、而且不会误判。** 两样都出自 clang 的 `lib/AST/ASTContext.cpp`（本机 `/Volumes/SwiftProjects/swift-project/llvm-project`，
+`swift-6.4.3-RELEASE`）：
+
+- `getObjCEncodingForTypeImpl` 的 `Type::Record` 分支先写 tag，记录是 `ClassTemplateSpecializationDecl` 时紧接着用
+  `printTemplateArgumentList` 写出模板参数，tag 里于是有 `<…>`。C 的标识符里不可能有 `<`。
+- `getObjCEncodingForStructureImpl` 给有虚函数、且偏移 0 处没有基类或字段的类（没有主基类的动态类）先写虚表指针：
+  带字段名编码时（`FD` 非空，即实例变量与它们里面的字段）写 `"_vptr$<类名>"^^?`，否则只写 `^^?`。有主基类的派生类，
+  基类按非虚部分原地展开、不带花括号，基类的 `_vptr$` 字段就成了派生类自己的字段，同一条规则认得出。这个名字是 clang 合成的；
+  C 源码要写出它，得借 `$` 标识符扩展（clang 在 Apple 平台默认开着）特意这样起名，不予考虑。
+- 对象类型 `@"<Protocol>"` 里的尖括号是协议列表，不在 tag 里，不算。
+
+**判定只有单向的意义。** 没有虚函数、不是模板实例的 C++ 类与 C 结构体的编码完全相同；方法与属性的编码不带字段名，
+虚表指针也就看不出来。所以 `false` 不说明是 C，RuntimeViewer 另用「与本镜像的 C++ 类同名」补充判定。曾考虑按 libc++
+的字段名（`__begin_`、`__r_`）判，没有采用：C 也能这样起名，不算证据。
+
+**为什么每份拼写都判、而不只判留下打印的那份。** 同一 tag 在不同编码里可能写得详略不同，`prepare()` 只留有名字字段最多的
+一份。判定放在选留之前，任何一份显示是 C++ 就记下，免得被一份不展开模板字段的拼写挡住。全是位域的拼写（含空字段的
+`{Foo=}`）本来就不列出，也不判。
+
+**为什么只加查询、不改列表。** `structs` / `unions` 喂 `structNames`、`containsStruct(named:)`、`ObjCAPISnapshotBuilder` 与
+diff；把 C++ 记录移出去会改变 API 快照与 `swift-section objc dump` 的输出，也会让依赖 `containsStruct(named:)` 决定内联
+展开还是只写名字的打印换了样子。分组是宿主的事，库只回答问题。
+
+**只打印成员。** `CStructOrUnion` 把花括号之间的部分抽成 `membersSemanticString(context:)`（就是原来那个
+`MemberList(level: 1)`），`semanticString(isStruct:context:)` 改为在 `Joined` 里调用它，前缀 ` {`、后缀 `Indent(level: 0)` 与
+`}` 都没动，所以完整定义的原子序列逐个不变。新 API 与完整定义走同一条路：
+
+- 索引器的 `structMembersSemanticString` / `unionMembersSemanticString` 与 `structSemanticString` / `unionSemanticString`
+  一样先 `namingFields(isStruct:from:)` 借名（本镜像的 `ownFieldNameIndex` 优先，再看调用方交来的），再打印成员；
+- builder 的 `structMembers` / `unionMembers` 与 `structInterface` / `unionInterface` 用同一个 `makeContext`（C 类型替换、
+  ivar 偏移注释、哪些嵌套定义内联展开），并传同一个 `fieldNameIndex`。
+
+因此 `"struct <名字> {" + 成员 + "}"` 恒等于完整定义，宿主在 C++ 类里打印的数据成员与它在 C 结构体页面上看到的逐行一致。
+
+**验证。** `Tests/ObjCIndexingTests/CPlusPlusRecordTests.swift` 用手造类型覆盖判定规则，并核对本机 AppSupportUI 判为 C++
+的 7 个结构体；`Tests/ObjCInterfaceTests/RecordMembersRenderingTests.swift` 在本机 cache 的 QuartzCore、Foundation、
+SpriteKit 上逐个核对每个结构体与联合体的成员与完整定义（含借名之后），并钉住几份完整定义的原文。完整定义的输出不变，
+另用 `PrintOutputSnapshotTests` 在改动前后各写一次 `structs-and-unions.txt` 逐字节比较。
 
 ## 已知遗留：setter 选择器少一个冒号
 

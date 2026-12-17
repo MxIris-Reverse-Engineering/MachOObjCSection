@@ -703,6 +703,55 @@ public struct ObjCInterfaceBuilder<MachO: ObjCMetadataSource> {
         )
     }
 
+    /// The fields of the C `struct` named `name`, as
+    /// ``structInterface(named:options:cTypeReplacements:ivarOffsetCommentBuilder:)``
+    /// prints them between the braces — field names borrowed alike — one
+    /// field a line, indented one level, beginning and ending with a line
+    /// break; `nil` when the indexed image's type encodings never mentioned
+    /// it.
+    ///
+    /// For a host that prints the struct's fields inside a declaration of its
+    /// own, such as a C++ class whose definition the encodings also spell
+    /// (``ObjCIndexing/ObjCInterfaceIndexer/isCPlusPlusStruct(named:)``).
+    public func structMembers(
+        named name: String,
+        options: ObjCGenerationOptions = .default,
+        cTypeReplacements: [ObjCPrimitiveTypePattern: String] = [:],
+        ivarOffsetCommentBuilder: (@Sendable (Int) -> String)? = nil
+    ) -> SemanticString? {
+        indexer.structMembersSemanticString(
+            forName: name,
+            context: makeContext(
+                options: options,
+                cTypeReplacements: cTypeReplacements,
+                ivarOffsetCommentBuilder: ivarOffsetCommentBuilder
+            ),
+            fieldNameIndex: fieldNameIndex
+        )
+    }
+
+    /// The fields of the C `union` named `name`, as
+    /// ``unionInterface(named:options:cTypeReplacements:ivarOffsetCommentBuilder:)``
+    /// prints them between the braces; `nil` when the indexed image's type
+    /// encodings never mentioned it. See
+    /// ``structMembers(named:options:cTypeReplacements:ivarOffsetCommentBuilder:)``.
+    public func unionMembers(
+        named name: String,
+        options: ObjCGenerationOptions = .default,
+        cTypeReplacements: [ObjCPrimitiveTypePattern: String] = [:],
+        ivarOffsetCommentBuilder: (@Sendable (Int) -> String)? = nil
+    ) -> SemanticString? {
+        indexer.unionMembersSemanticString(
+            forName: name,
+            context: makeContext(
+                options: options,
+                cTypeReplacements: cTypeReplacements,
+                ivarOffsetCommentBuilder: ivarOffsetCommentBuilder
+            ),
+            fieldNameIndex: fieldNameIndex
+        )
+    }
+
     // MARK: - Shared Stripping
 
     /// Records the selectors the compiler would synthesize for `property`, so

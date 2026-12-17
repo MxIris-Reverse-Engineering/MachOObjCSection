@@ -10,8 +10,8 @@ extension ObjCType {
     ///
     /// The virtual table pointer is what `ASTContext::getObjCEncodingForStructureImpl`
     /// (clang's `lib/AST/ASTContext.cpp`) writes as `"_vptr$<tag>"^^?` when it
-    /// encodes field names; a tag with `<` is a template specialization's
-    /// name. C can spell neither.
+    /// encodes field names, a name clang makes up and C code does not use; a
+    /// tag with `<` is a template specialization's name, which C cannot spell.
     var namesCPlusPlusRecord: Bool {
         switch self {
         case .struct(let name, let fields),

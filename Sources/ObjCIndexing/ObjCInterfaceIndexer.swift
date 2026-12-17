@@ -124,17 +124,25 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
             return self
         }
 
+        /// The fields as ``semanticString(isStruct:context:)`` prints them
+        /// between the braces: one field a line, indented one level,
+        /// beginning and ending with a line break.
+        @SemanticStringBuilder
+        func membersSemanticString(context: ObjCRenderingContext<MachO>) -> SemanticString {
+            MemberList(level: 1) {
+                for (index, field) in fields.enumerated() {
+                    field.semanticString(fallbackName: "x\(index)", level: 1, context: context)
+                }
+            }
+        }
+
         @SemanticStringBuilder
         func semanticString(isStruct: Bool, context: ObjCRenderingContext<MachO>) -> SemanticString {
             Keyword(isStruct ? "struct" : "union")
             Space()
             TypeName(kind: .other, name)
             Joined {
-                MemberList(level: 1) {
-                    for (index, field) in fields.enumerated() {
-                        field.semanticString(fallbackName: "x\(index)", level: 1, context: context)
-                    }
-                }
+                membersSemanticString(context: context)
             } prefix: {
                 " {"
             } suffix: {
@@ -1075,6 +1083,40 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
         unions[name]?
             .namingFields(isStruct: false, from: [ownFieldNameIndex, fieldNameIndex])
             .semanticString(isStruct: false, context: context)
+    }
+
+    /// The fields of the `struct` named `name` as
+    /// ``structSemanticString(forName:context:fieldNameIndex:)`` prints them
+    /// between its braces — field names borrowed alike — one field a line,
+    /// indented one level, beginning and ending with a line break; `nil` if
+    /// absent.
+    ///
+    /// For a host that prints the struct's fields inside a declaration of its
+    /// own, such as a C++ class whose definition the encodings also spell
+    /// (``isCPlusPlusStruct(named:)``). The definition printed with these
+    /// lines between `struct <name> {` and `}` is exactly what
+    /// ``structSemanticString(forName:context:fieldNameIndex:)`` returns.
+    public func structMembersSemanticString(
+        forName name: String,
+        context: ObjCRenderingContext<MachO>,
+        fieldNameIndex: ObjCFieldNameIndex = ObjCFieldNameIndex()
+    ) -> SemanticString? {
+        structs[name]?
+            .namingFields(isStruct: true, from: [ownFieldNameIndex, fieldNameIndex])
+            .membersSemanticString(context: context)
+    }
+
+    /// The fields of the `union` named `name`, as
+    /// ``structMembersSemanticString(forName:context:fieldNameIndex:)`` gives
+    /// a struct's; `nil` if absent.
+    public func unionMembersSemanticString(
+        forName name: String,
+        context: ObjCRenderingContext<MachO>,
+        fieldNameIndex: ObjCFieldNameIndex = ObjCFieldNameIndex()
+    ) -> SemanticString? {
+        unions[name]?
+            .namingFields(isStruct: false, from: [ownFieldNameIndex, fieldNameIndex])
+            .membersSemanticString(context: context)
     }
 
 }
