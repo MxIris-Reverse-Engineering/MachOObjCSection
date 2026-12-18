@@ -1,7 +1,7 @@
 # objc-section 使用指南
 
-- **对应提案**: [0002](../Evolutions/0002-objc-machofile-genericization-and-cli.md)（dump / interface）、[0006](../Evolutions/0006-objc-api-diff-and-evolution.md)（snapshot / diff / evolution）、[0007](../Evolutions/0007-dump-sections-spelling-and-empty-diagnostics.md)（`--sections` 写法与空结果诊断）、[0009](../Evolutions/0009-objc-section-release-automation.md)（预编译二进制）、[0014](../Evolutions/0014-host-supplied-classes.md)（由宿主补充的类，库调用方）、[0015](../Evolutions/0015-objc-evolution-interface.md)（合并多个版本、带演进标注的头文件，库调用方）、[0016](../Evolutions/0016-objc-evolution-image-groups.md)（几个 image 当作一个 API 面，库调用方）、[0018](../Evolutions/0018-objc-exported-declarations-only.md)（只打印导出的声明，库调用方）、[0020](../Evolutions/0020-objc-comment-structure-marking.md)（给注释标出种类和各段的角色，库调用方）、RuntimeViewer 的索引瘦身提案 `0127-index-memory-slimming`（索引只留记录、成员打印时才解析，库调用方）
-- **最后更新**: 2026-12-09
+- **对应提案**: [0002](../Evolutions/0002-objc-machofile-genericization-and-cli.md)（dump / interface）、[0006](../Evolutions/0006-objc-api-diff-and-evolution.md)（snapshot / diff / evolution）、[0007](../Evolutions/0007-dump-sections-spelling-and-empty-diagnostics.md)（`--sections` 写法与空结果诊断）、[0009](../Evolutions/0009-objc-section-release-automation.md)（预编译二进制）、[0014](../Evolutions/0014-host-supplied-classes.md)（由宿主补充的类，库调用方）、[0015](../Evolutions/0015-objc-evolution-interface.md)（合并多个版本、带演进标注的头文件，库调用方）、[0016](../Evolutions/0016-objc-evolution-image-groups.md)（几个 image 当作一个 API 面，库调用方）、[0018](../Evolutions/0018-objc-exported-declarations-only.md)（只打印导出的声明，库调用方）、[0020](../Evolutions/0020-objc-comment-structure-marking.md)（给注释标出种类和各段的角色，库调用方）、RuntimeViewer 的索引瘦身提案 `0127-index-memory-slimming`（索引只留记录、成员打印时才解析，库调用方）、RuntimeViewer 的提案 `cplusplus-records-from-objc-encodings`（类型编码里的 C++ 记录与只打印成员，库调用方）
+- **最后更新**: 2026-12-17
 
 这份文档写给两类人：用 `objc-section` 命令行导出 ObjC 头的人，以及直接调用
 `ObjCInterfaceIndexer` / `ObjCInterfaceBuilder` 处理磁盘上二进制的人。
@@ -643,6 +643,41 @@ builder.structInterface(named: "CGPoint")   // struct CGPoint { double x; double
 - **只改打印。** 索引器存的定义仍是编码原样，`structNames` / `unionNames`、`containsStruct(named:)`、API 快照与
   diff 都不受影响，列出哪些定义也不变。`ObjCEvolutionInterfaceBuilder` 的合并头文件只用到第 1 条，不收外来结果。
 - **结果只由收集的镜像决定。** 同一份收集结果打印同一个定义，每次都一样，与镜像的读取顺序无关。
+
+## 库调用方：类型编码里的 C++ 记录，与只打印成员
+
+类型编码不分 C 与 C++：`std::vector<CALayer *>` 类型的实例变量编码成
+`{vector<CALayer *, std::allocator<CALayer *>>=…}`，索引器照样把它列成一个 struct。2026-12-17 起
+（RuntimeViewer 提案「ObjC 类型编码里的 C++ 类型并入 C++ 分组」，`cplusplus-records-from-objc-encodings`），宿主可以
+问哪些记录的编码显示它是 C++，并只取它花括号之间的字段，放进自己打印的 C++ 类里：
+
+```swift
+indexer.isCPlusPlusStruct(named: "vector<CALayer *, std::allocator<CALayer *>>")  // true
+indexer.isCPlusPlusUnion(named: "variant<int, float>")
+
+let members = builder.structMembers(named: "_NUIGridArrangement")   // "\n    …;\n    …;\n"
+builder.unionMembers(named: "_GLKVector3")
+```
+
+不经 builder 的，索引器上有 `structMembersSemanticString(forName:context:fieldNameIndex:)` 与
+`unionMembersSemanticString`，参数与 `structSemanticString` 相同。
+
+几条在签名里看不出来的规则：
+
+- **只有 `true` 有意义。** 定义自身或里面任何一层（字段、数组元素、指针所指的类型、嵌套定义）有下面任一样，就判为
+  C++：tag 带模板参数（含 `<`）；有名字以 `_vptr$` 开头的字段（clang 给虚表指针合成的名字）。C 写不出模板参数，也不会这样给字段起名。`false` 不说明它是 C：没有虚函数、
+  也不是模板实例的 C++ 类，编码和 C 结构体一模一样。要更多依据（比如与镜像里的 C++ 符号同名），由宿主自己判断。
+- **虚表指针只在带字段名的编码里认得出。** clang 只在编码实例变量这类带字段名的类型时写出 `"_vptr$<类名>"`；方法与属性
+  的编码里它只是一个无名的 `^^?`，看不出来。只在方法签名里出现、又不是模板实例的 C++ 类因此判为 `false`。
+- **同一 tag 的每一份拼写都参与判定。** 打印只留有名字字段最多的那份，判定却看所有列入的拼写：一份写得简略、另一份
+  展开出模板字段时，照样判为 C++。
+- **不改列表。** 判定只是附加的查询：`structNames` / `unionNames`、`containsStruct(named:)`、API 快照与 diff 照旧包含这些
+  记录。从 C 分组里拿走它们是宿主的事。
+- **成员就是定义花括号之间那几行。** `"struct <名字> {"`、成员、`"}"` 三段连起来与 `structInterface(named:)` 逐字相同，
+  语义类型（可跳转的类型名等）也一样；借名（上一节）、C 类型替换与嵌套定义的展开规则都相同，参数的用法同
+  `structInterface`。每个字段一行、缩进一级，以换行开头、以换行结尾，宿主照原样放进自己的花括号里即可。
+- **`nil` 只表示没列出。** 名字不是本镜像列出的结构体（联合体）就是 `nil`，只嵌在别的定义里、从没作为顶层类型出现的
+  tag 也是；拿结构体的名字问 `unionMembers` 同样是 `nil`。
 
 ## 不建议 conform `ObjCMetadataSource`
 
