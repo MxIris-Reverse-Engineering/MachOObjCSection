@@ -10,7 +10,7 @@ MachOSwiftSection 交叉引用分析的 Objective-C 层：经 `objc_msgSend`、s
 
 ## 接口只给 MachOSwiftSection 用
 
-- 接口都是 `@_spi(Internals) public`：搬来之前它们是 MachOSwiftSection 包内的 `package`，跨包之后只能用 SPI。SPI 不承诺稳定，随时可能改，不算破坏性变更。
+- 接口都是 `@_spi(Internals) public`：搬来之前它们是 MachOSwiftSection 包内的 `package`，跨包之后只能用 SPI。发布过的 SPI 接口对它就是 API：只递增第三段的版本里只标废弃，到下一个跟进上游 minor 的发版才删改，见[文档索引的「发版」一节](../README.md#发版)。
 - 真正公开的只有 `ReceiverClassHint`（发送的接收者是哪一种：类字面量、方法的 `self`、不知道），它经 MachOSwiftSection 的 `CrossReferenceAnalysis` 重导出，是那边公开 API 的一部分，照常守 semver。
 
 ## 源码规则

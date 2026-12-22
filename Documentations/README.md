@@ -75,6 +75,11 @@ GitHub Release 是 0.8.204。从 0.8.205 起，库的新版本只推一个 tag�
    等它通过再打 tag。
 3. 在这个提交上打 annotated tag，说明写成 `<版本> — <一句话概括>`，与之前的 tag 一致，然后推送 tag。
 
+**已发布的 `@_spi` 接口不在这样的版本里删。** 已发布的 MachOSwiftSection 用着这些接口，它的依赖范围开放到本库的下一个 minor
+（例如 `"0.10.105" ..< "0.11.0"`）。所以只递增第三段的版本里，已发布的 `@_spi` 接口只标废弃；删除或做不兼容的修改，
+等前两段跟着上游变的那次发版（现在是 0.10.x，下一次就是 0.11 或更高）。MachOKitExtensions 3.8.0 在小版本里删过一个，
+已发布的 MachOSwiftSection 0.28.0 全新解析依赖后就编不过了，而且没有任何 CI 会报。
+
 不改 `Sources/objc-section/Version.swift`（停在 0.8.204），不写 `Changelogs/<版本>.md`，不建 GitHub Release。
 推 tag 不会触发任何工作流：发布用的 `release.yml` 和给它把关的 `version-check.yml` 已经删除，它们由
 [0009](Evolutions/0009-objc-section-release-automation.md) 建立，按 [0010](Evolutions/0010-remove-objc-section-cli.md)
