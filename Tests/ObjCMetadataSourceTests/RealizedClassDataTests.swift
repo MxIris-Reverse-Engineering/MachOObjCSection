@@ -1,7 +1,7 @@
 import Testing
 import Foundation
 import MachOKit
-@testable import MachOObjCSection
+@_spi(Core) @testable import MachOObjCSection
 
 /// A realized class is read through its `class_rw_t`, of which the runtime
 /// allocates only what it needs: 16 bytes for a class on macOS 27, up to and
