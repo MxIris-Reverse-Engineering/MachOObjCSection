@@ -70,6 +70,43 @@ struct MalformedInputTests {
         MalformedFixture.write(virtualMemoryAddress + fileSize + extraSize / 2, at: readOnlyData.offset + 24, in: &bytes)
     }
 
+    /// Where a pointer lies in `class_ro_t`: after flags, instanceStart,
+    /// instanceSize, reserved, ivarLayout and name.
+    enum ListSlot {
+        static let methods = 32
+        static let protocols = 40
+        static let properties = 64
+    }
+
+    /// The pointer at `slot` of `MalformedChild`'s read-only data leading to a
+    /// list of lists whose one entry says that its list starts before the
+    /// file. It is written over the child's method list.
+    static func listBeforeTheFile(from slot: Int, _ bytes: inout Data, _ machO: MachOFile) throws {
+        let child = try MalformedFixture.objCClass(named: "MalformedChild", in: machO)
+        let readOnlyData = try #require(child.classROData(in: machO))
+        let methodList = try #require(readOnlyData.methodList(in: machO))
+        // relative_list_list_t: the size of an entry and how many, then each
+        // entry's image index in 16 bits and offset from the entry in 48.
+        MalformedFixture.write(UInt32(8), at: methodList.offset, in: &bytes)
+        MalformedFixture.write(UInt32(1), at: methodList.offset + 4, in: &bytes)
+        let listOffset = -Int64(methodList.offset) - 0x1000
+        MalformedFixture.write(listOffset << 16, at: methodList.offset + 8, in: &bytes)
+        // The low bit of the pointer says that it leads to a list of lists.
+        let address = try MalformedFixture.address(ofFileOffset: methodList.offset, in: machO)
+        MalformedFixture.write(address | 1, at: readOnlyData.offset + slot, in: &bytes)
+    }
+
+    /// `MalformedChild` adopting more protocols than an `Int` counts.
+    static func uncountableProtocolList(_ bytes: inout Data, _ machO: MachOFile) throws {
+        let child = try MalformedFixture.objCClass(named: "MalformedChild", in: machO)
+        let readOnlyData = try #require(child.classROData(in: machO))
+        let methodList = try #require(readOnlyData.methodList(in: machO))
+        // protocol_list_t: a count as wide as a pointer.
+        MalformedFixture.write(UInt64.max, at: methodList.offset, in: &bytes)
+        let address = try MalformedFixture.address(ofFileOffset: methodList.offset, in: machO)
+        MalformedFixture.write(address, at: readOnlyData.offset + ListSlot.protocols, in: &bytes)
+    }
+
     // MARK: - Premises
 
     @Test("The intact fixture reads whole")
@@ -92,6 +129,16 @@ struct MalformedInputTests {
         let resolved = try #require(machO.resolveRebase(readOnlyData.unresolvedValue(of: .name)))
         let fileSize = try #require(try FileManager.default.attributesOfItem(atPath: machO.url.path)[.size] as? Int)
         #expect(resolved.offset > fileSize)
+    }
+
+    @Test("The damaged list of lists has one entry, whose list starts before the file")
+    func damagedListOfListsLeadsBeforeTheFile() throws {
+        let machO = try MalformedFixture.machOFile { try Self.listBeforeTheFile(from: ListSlot.methods, &$0, $1) }
+        let child = try MalformedFixture.objCClass(named: "MalformedChild", in: machO)
+        let listOfLists = try #require(child.classROData(in: machO)?.methodRelativeListList(in: machO))
+        let entry = try #require(listOfLists.entries(in: machO).first)
+        #expect(listOfLists.count == 1)
+        #expect(entry.offset + entry.listOffset == -0x1000 + 8)
     }
 
     // MARK: - Hangs
@@ -157,6 +204,49 @@ struct MalformedInputTests {
             // mapping; the other class reads as before.
             guard names.contains(nil) else { exit(2) }
             guard names.contains("MalformedBase") else { exit(3) }
+        }
+    }
+
+    // An offset that leads before the file is no unsigned one, whatever kind
+    // of list it is an offset to.
+
+    @Test("A method list that starts before the file is left out of its list of lists")
+    func methodListBeforeTheFileIsLeftOut() async {
+        await #expect(processExitsWith: .success) {
+            let machO = try MalformedFixture.machOFile { try MalformedInputTests.listBeforeTheFile(from: MalformedInputTests.ListSlot.methods, &$0, $1) }
+            let child = try MalformedFixture.objCClass(named: "MalformedChild", in: machO)
+            let listOfLists = try #require(child.classROData(in: machO)?.methodRelativeListList(in: machO))
+            guard listOfLists.lists(in: machO).isEmpty else { exit(2) }
+        }
+    }
+
+    @Test("A property list that starts before the file is left out of its list of lists")
+    func propertyListBeforeTheFileIsLeftOut() async {
+        await #expect(processExitsWith: .success) {
+            let machO = try MalformedFixture.machOFile { try MalformedInputTests.listBeforeTheFile(from: MalformedInputTests.ListSlot.properties, &$0, $1) }
+            let child = try MalformedFixture.objCClass(named: "MalformedChild", in: machO)
+            let listOfLists = try #require(child.classROData(in: machO)?.propertyRelativeListList(in: machO))
+            guard listOfLists.lists(in: machO).isEmpty else { exit(2) }
+        }
+    }
+
+    @Test("A protocol list that starts before the file is left out of its list of lists")
+    func protocolListBeforeTheFileIsLeftOut() async {
+        await #expect(processExitsWith: .success) {
+            let machO = try MalformedFixture.machOFile { try MalformedInputTests.listBeforeTheFile(from: MalformedInputTests.ListSlot.protocols, &$0, $1) }
+            let child = try MalformedFixture.objCClass(named: "MalformedChild", in: machO)
+            let listOfLists = try #require(child.classROData(in: machO)?.protocolRelativeListList(in: machO))
+            guard listOfLists.lists(in: machO).isEmpty else { exit(2) }
+        }
+    }
+
+    @Test("A protocol list of more protocols than can be counted reads as none")
+    func uncountableProtocolListReadsAsNoProtocols() async {
+        await #expect(processExitsWith: .success) {
+            let machO = try MalformedFixture.machOFile(damagedBy: MalformedInputTests.uncountableProtocolList)
+            let child = try MalformedFixture.objCClass(named: "MalformedChild", in: machO)
+            let protocolList = try #require(child.classROData(in: machO)?.protocolList(in: machO))
+            guard (protocolList.protocols(in: machO) ?? []).isEmpty else { exit(2) }
         }
     }
 }
