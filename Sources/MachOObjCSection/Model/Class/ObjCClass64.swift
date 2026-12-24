@@ -87,15 +87,12 @@ extension ObjCClass64 {
         guard let ptr = UnsafeRawPointer(bitPattern: address) else {
             return nil
         }
-        guard isPointerSafelyReadable(ptr, length: MemoryLayout<ClassRWData.Layout>.size) else {
+        guard isPointerSafelyReadable(ptr, length: ClassRWData.Layout.allocatedSize) else {
             return nil
         }
 
-        let layout = ptr
-            .assumingMemoryBound(to: ClassRWData.Layout.self)
-            .pointee
         let classData = ClassRWData(
-            layout: layout,
+            layout: ClassRWData.Layout(readingAllocatedPartAt: ptr),
             offset: Int(bitPattern: ptr) - Int(bitPattern: machO.ptr)
         )
 

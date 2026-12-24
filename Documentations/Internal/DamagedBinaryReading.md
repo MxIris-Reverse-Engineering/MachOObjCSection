@@ -11,6 +11,9 @@
 - **文件读取不写 `try!`、不加 `precondition`。** `Util/MappedFileBytes.swift` 里的读取辅助函数（原来在 `Extension/_FileIOProtocol+.swift`，见[读字节只走 MachOKit 的映射](ReadingThroughMachOKitMapping.md)）按两种方式失败：
   - 读列表（`readDataSequence`）失败时返回空序列，列表读成没有条目；
   - 读单个值（`read(offset:)`、`read(offset:swapHandler:)`、`readDataInFile(offset:length:)`）失败时返回 `nil`。只保留返回可选值的版本，调用点一律 `guard let … else { return nil }`。
+- **从文件里读出的偏移与条目数，不用会崩的转换变成别的整数类型**（2026-12-24）。`numericCast` 遇到放不下的值就终止进程：
+  - list of lists 的一项写的是「离自己多远」，可正可负，加起来指到文件之前就是负数，不能转成 `UInt64`；
+  - 64 位协议表的条目数与指针同宽，比 `Int` 大时夹到 `Int.max`（`Int(clamping:)`），`readDataSequence` 随后按「文件里没有这么多」读成空。
 - **读 C 字符串只在映射之内找结尾。** `MappedFileBytes.readString(offset:)` 先判偏移在文件内，再用 `memchr` 在到文件末尾为止的范围里找 NUL；找不到就是 `nil`，不读映射之外的内存。
 - **遍历 `__objc_methlist` 时，一张表的条目大小和它的种类对不上，就结束遍历**，不再 `preconditionFailure()`：下一张表从哪里开始已经无从判断。文件版和进程内版同样处理。
 - **沿超类链走，记下走过的类名**（原来在 `ObjCInterfaceIndexer.infoWithSuperclasses`；2026-12-09 索引改为按需解析后，在 `infoChain(of:in:keepsOwnInfoInSession:)` 与只读名字的 `chainNames(of:ownName:)`）。遇到走过的名字就停；读不出名字的类也停，因为它既渲染不出来，也无从判断是不是已经走过。宿主补充的类那条路（同一文件的 `visitedClassNames`）原本就这样防环。
@@ -28,14 +31,18 @@
 | 类名指针指到文件末尾之后 32 MB（`__LINKEDIT` 声称多出 64 MB） | 读映射之外的内存：这次实测读回了一个非空的串，换个内存布局就是段错误 | 类名为 `nil`，另一个类照常 |
 | 类的超类指回自己 | `prepare()` 永不返回，结果数组无界增长 | 超类链只有它自己 |
 | 类型编码 `@"A>B<C"` | 渲染时区间下界大于上界，SIGTRAP | 打印成 `A>B<C *` |
+| 方法、属性、协议的 list of lists 有一项指到文件之前（2026-12-24） | 负数转成 `UInt64`，SIGTRAP | 这一项略过 |
+| 协议表的条目数改成 `UInt64.max`（2026-12-24） | 转成 `Int`，SIGTRAP | 协议表读成空 |
 
-前四种和第六种是上游 p-x9 的代码（2024-05 至 2025-07），第五种是本 fork 的索引器（2026-08-10）。这次改动了核心 target 的上游代码，已在 [例外清单](ObjCMetadataSourceGenericization.md#为什么-shim-协议不放进核心-target) 登记。
+前四种和第六种是上游 p-x9 的代码（2024-05 至 2025-07），第五种是本 fork 的索引器（2026-08-10）；2026-12-24 补的两种也是上游的（2024-05 至 2026-07）。这次改动了核心 target 的上游代码，已在 [例外清单](ObjCMetadataSourceGenericization.md#为什么-shim-协议不放进核心-target) 登记。
 
 ## 来历
 
 - 读取辅助函数是 2025-05 从 MachOKit 原样抄来的（文件头注明了出处），当时就是 `try!` 加 `precondition`。
 - 上游 `a11b232`（2025-10-12）把 `_readClasses` 改成了先 `try?` 取节的切片，分类和协议跟着改了，`objc.methods` 那处整节读取没有跟上。
 - 超类链的防环在 0014（2026-10-27）只加给了宿主补充的类。
+
+2026-12-24 那两种是下游工具读一个被改坏的 App 时碰到的：普通文件（不在 dyld cache 里）的类数据里，表指针的最低位坏成了 1，读取器就把它当 list of lists。这种表只有 cache 里才有，`list(in:for:)` 对普通文件本来就答 `nil`，但它先转换偏移、后看有没有 cache。四种表（方法、属性、64 位与 32 位协议）与公用的 `relativeListLocation(for:)` 写法相同，一并改了；转成 `UInt64` 的值后来又转回 `Int` 用，所以前四处不再转换。
 
 ## 测试怎么钉住这些
 

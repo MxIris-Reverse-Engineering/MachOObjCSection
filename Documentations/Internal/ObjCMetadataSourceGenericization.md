@@ -89,6 +89,10 @@ objc-section              命令行
 > 还在解析会话里留到批次结束，所以改成按元素数分配。结果的元素与顺序不变。合并上游时，上游改了这几处的
 > 写法，照上游的新写法重新换成这两个辅助即可。
 
+> **2026-12-24 补记**：又有两处改了上游代码的 bug 修复：[进程内只读 `class_rw_t` 的前 16 字节](ClassReadWriteDataAllocation.md)
+> （`ObjCClass64/32.classRWData(in:)`，两个 `Layout` 各追加一个 extension），以及
+> [读损坏的二进制不崩溃、不卡死](DamagedBinaryReading.md)里 2026-12-24 的两种（六处转换）。
+
 ## `ResolvedSource` 这个 associatedtype 是被逼出来的
 
 提案里的签名是这样的：

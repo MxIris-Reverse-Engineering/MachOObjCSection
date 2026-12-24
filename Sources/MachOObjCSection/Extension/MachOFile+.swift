@@ -66,12 +66,13 @@ extension MachOFile {
         fileBytesAndOffset(forOffset: resolved.offset)
     }
 
+    /// Where the list `entry` leads to is; `nil` outside a dyld cache, and
+    /// where a damaged entry leads before the cache's start.
     func relativeListLocation(
         for entry: RelativeListListEntry
     ) -> (image: MachOFile, cache: DyldCache, fileOffset: UInt64)? {
-        let offset: UInt64 = numericCast(entry.offset + entry.listOffset)
-
-        guard let cache,
+        guard let offset = UInt64(exactly: entry.offset + entry.listOffset),
+              let cache,
               let located = cache._machO(at: entry.imageIndex) else {
             return nil
         }

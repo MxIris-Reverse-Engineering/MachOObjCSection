@@ -22,5 +22,7 @@ extension ObjCProtocolListHeader32: ObjCProtocolListHeaderProtocol {
 }
 
 extension ObjCProtocolListHeader64: ObjCProtocolListHeaderProtocol {
-    public var count: Int { numericCast(_count) }
+    /// A damaged list can claim more than an `Int` holds: as many as it does
+    /// hold, which no file and no memory does.
+    public var count: Int { Int(clamping: _count) }
 }

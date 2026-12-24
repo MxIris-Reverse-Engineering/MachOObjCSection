@@ -46,15 +46,13 @@ extension ObjCPropertyRelativeListList {
     }
 
     public func list(in machO: MachOFile, for entry: Entry) -> (MachOFile, List)? {
-        let offset: UInt64 = numericCast(entry.offset + entry.listOffset)
-
         guard let location = machO.relativeListLocation(for: entry) else {
             return nil
         }
 
         guard let header: List.Header = MappedFileBytes(of: location.cache).read(offset: location.fileOffset) else { return nil }
         let list = List(
-            offset: numericCast(offset),
+            offset: entry.offset + entry.listOffset,
             header: header,
             is64Bit: location.image.is64Bit
         )
