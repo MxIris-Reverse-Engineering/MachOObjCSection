@@ -17,6 +17,8 @@
 
 载入 AppKit、SwiftUI、WebKit 并把全部类都用过一遍：25,673 个类都是 16 字节，25,673 个元类都是 32 字节。平常碰上第二行的机会极小，这一次一个也没有。没有查过从哪个 macOS 版本起这样分配，也没有查过 iOS。
 
+进程内同样整块载入的另外两种不受影响：同一版系统上量过，运行时分配的 `class_rw_ext_t`（255 个）都是 48 字节，运行时另建的 `class_ro_t`（30 个）都是 80 字节，都不小于读取器读的长度。
+
 ## 改法
 
 - **只探、只读前 16 字节**（32 位是 12 字节），见 `ObjCClassRWData64.Layout.allocatedSize` 与 `init(readingAllocatedPartAt:)`。找 `class_ro_t` 只要这些。
