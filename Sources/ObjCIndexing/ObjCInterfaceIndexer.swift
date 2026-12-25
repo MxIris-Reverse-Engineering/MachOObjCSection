@@ -68,12 +68,15 @@ import SwiftStdlibToolbox
 /// `ObjCInterfaceBuilder` filters by the same verdicts. The cost is one pass
 /// over the export trie and a set lookup per class.
 ///
-/// This index answers "what is in this binary". It deliberately does not
-/// answer "what subclasses what" — inheritance and protocol adoption are
-/// broadcast through ``ObjCIndexingEvent`` as the walk discovers them, and
-/// accumulating them is the caller's business. Building those reverse tables
-/// eagerly costs time and memory proportional to the binary's class and
-/// category count, which every caller paid whether or not it wanted them.
+/// ## Relationships
+///
+/// This index answers "what is in this binary". "What subclasses what" and
+/// "what adopts what" it answers only for a caller that asks at `init`: with
+/// `recordsRelationships: true`, `prepare()` also builds an
+/// ``ObjCRelationshipTable``, kept as ``relationshipTable``. The table costs
+/// time and memory proportional to the binary's class and category count, so
+/// it is off by default and costs nothing then. Either way the relationships
+/// are broadcast through ``ObjCIndexingEvent`` as the walk discovers them.
 ///
 /// `@unchecked Sendable`: the stored `MachOObjCSection` records are not
 /// themselves `Sendable`, but `machO` is an immutable `let` and every
@@ -223,7 +226,12 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
     @Mutex
     private var storedExportIndex: ObjCExportIndex?
 
+    @Mutex
+    private var storedRelationshipTable: ObjCRelationshipTable?
+
     private let suppliedClasses: [ObjCSuppliedClass]
+
+    private let recordsRelationships: Bool
 
     private let eventHandler: (@Sendable (ObjCIndexingEvent) -> Void)?
 
@@ -246,6 +254,12 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
     ///     supplied class earlier in the array — or when no `class_ro_t` can be
     ///     read at its offset; ``suppliedClassRecord(forName:)`` then returns
     ///     `nil` for it.
+    ///   - recordsRelationships: Whether ``prepare()`` also builds
+    ///     ``relationshipTable``: which class subclasses which and which adopts
+    ///     which protocol, both ways round, the supplied classes among them.
+    ///     `false` by default, since the table takes time to build and memory
+    ///     to keep. It needs no `eventHandler`, and changes neither the events
+    ///     nor anything else the index answers.
     ///   - eventHandler: Receives progress and relationship events during
     ///     ``prepare()``.
     ///
@@ -270,11 +284,13 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
         machO: MachO,
         imagePath: String,
         suppliedClasses: [ObjCSuppliedClass] = [],
+        recordsRelationships: Bool = false,
         eventHandler: (@Sendable (ObjCIndexingEvent) -> Void)? = nil
     ) {
         self.machO = machO
         self.imagePath = imagePath
         self.suppliedClasses = suppliedClasses
+        self.recordsRelationships = recordsRelationships
         self.eventHandler = eventHandler
     }
 
@@ -285,7 +301,8 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
     /// struct / union definitions harvested from their type encodings, the
     /// named definitions nested in the instance variables (which name the
     /// fields of a listed definition when it prints), and the export verdicts
-    /// of the listed classes.
+    /// of the listed classes. With `recordsRelationships`, also the
+    /// ``relationshipTable``.
     ///
     /// Each class, protocol and category is parsed in full once, with the
     /// options the on-demand parsing uses; its relationships and type
@@ -311,18 +328,22 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
     ///   tables used to guarantee. Changing this order is a breaking change.
     ///
     /// - **There is no idempotence guard.** Calling this twice walks the image
-    ///   twice and replays the whole event stream. The store is overwritten
-    ///   wholesale so it survives that, but a consumer accumulating
-    ///   events will see every relationship a second time. Deduplicate, or
-    ///   call this once per indexer.
+    ///   twice and replays the whole event stream. The store, the
+    ///   ``relationshipTable`` included, is overwritten wholesale so it
+    ///   survives that, but a consumer accumulating events will see every
+    ///   relationship a second time. Deduplicate, or call this once per
+    ///   indexer.
     ///
-    /// - **Relationship data only exists while this runs.** Nothing is retained
-    ///   afterwards, so a consumer's tables are being filled *during* this
+    /// - **The events only exist while this runs.** None is retained
+    ///   afterwards, so a consumer's own tables are being filled *during* this
     ///   call, not sitting ready before it. Queries against them belong after
-    ///   this returns.
+    ///   this returns. What does stay is the ``relationshipTable`` of an
+    ///   indexer created with `recordsRelationships: true`: it is built during
+    ///   the same walk, in the order of the events, and is there once this
+    ///   returns.
     ///
     /// - **The handler's execution context is not promised.** See the
-    ///   `eventHandler` parameter of ``init(machO:imagePath:suppliedClasses:eventHandler:)``.
+    ///   `eventHandler` parameter of ``init(machO:imagePath:suppliedClasses:recordsRelationships:eventHandler:)``.
     public func prepare() async throws {
         var structsByName: [String: CStructOrUnion] = [:]
         var unionsByName: [String: CStructOrUnion] = [:]
@@ -334,6 +355,7 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
         var protocolRecordByName: [String: ObjCProtocolRecord] = [:]
         var categoryRecordByName: [String: ObjCCategoryRecord] = [:]
         var fieldNameIndex = ObjCFieldNameIndex()
+        var relationshipTableBuilder = recordsRelationships ? ObjCRelationshipTable.Builder(imagePath: imagePath) : nil
 
         // One pass over the export trie, then a set lookup per class.
         let exportIndex = ObjCExportIndex(machO: machO)
@@ -486,6 +508,13 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
                 )
             }
 
+            relationshipTableBuilder?.recordClass(
+                named: objcClassInfo.name,
+                superclassName: objcClassInfo.superClassName,
+                adoptedProtocolNames: objcClassInfo.protocols.map(\.name),
+                isSwiftStable: objcClass.isSwiftStable
+            )
+
             for ivar in objcClassInfo.ivars {
                 if let type = ivar.type {
                     setObjCType(type)
@@ -548,6 +577,13 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
                 )
             }
 
+            relationshipTableBuilder?.recordClass(
+                named: suppliedClassInfo.name,
+                superclassName: suppliedClassInfo.superClassName,
+                adoptedProtocolNames: suppliedClassInfo.protocols.map(\.name),
+                isSwiftStable: true
+            )
+
             for ivar in suppliedClassInfo.ivars {
                 if let type = ivar.type {
                     setObjCType(type)
@@ -584,6 +620,10 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
                 currentCount: protocolRecordByName.count,
                 totalCount: objcProtocols.count
             ))
+            relationshipTableBuilder?.recordProtocol(
+                named: objcProtocolInfo.name,
+                adoptedProtocolNames: objcProtocolInfo.protocols.map(\.name)
+            )
             setObjCTypeFromProperties(objcProtocolInfo.properties + objcProtocolInfo.classProperties)
             setObjCTypeFromMethods(objcProtocolInfo.methods + objcProtocolInfo.classMethods)
         }
@@ -693,6 +733,12 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
                     )
                 )
             }
+
+            relationshipTableBuilder?.recordCategory(
+                ofClassNamed: objcCategoryInfo.className,
+                adoptedProtocolNames: objcCategoryInfo.protocols.map(\.name),
+                isSwiftStable: targetIsSwiftStable
+            )
         }
 
         structs = structsByName
@@ -706,6 +752,10 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
         suppliedClassRecords = suppliedClassRecordByName
         protocolRecords = protocolRecordByName
         categoryRecords = categoryRecordByName
+        storedRelationshipTable = relationshipTableBuilder?.makeTable { className in
+            guard let record = classRecordByName[className] else { return [] }
+            return Array(chainNames(of: record.objcClass, ownName: record.name).dropFirst())
+        }
     }
 
     /// `objcClass`'s own `ObjCClassInfo`, or `nil` when its name or its
@@ -739,6 +789,18 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
     /// supplied class of that name was indexed.
     public func suppliedClassRecord(forName name: String) -> ObjCSuppliedClassRecord? {
         suppliedClassRecords[name]
+    }
+
+    // MARK: - Relationships
+
+    /// The image's class inheritance and protocol adoption, complete once
+    /// ``prepare()`` returns; `nil` before that, and unless the indexer was
+    /// created with `recordsRelationships: true`.
+    ///
+    /// A value: a caller that needs nothing else of the index can keep the
+    /// table and let the indexer go.
+    public var relationshipTable: ObjCRelationshipTable? {
+        storedRelationshipTable
     }
 
     // MARK: - On-Demand Parsing

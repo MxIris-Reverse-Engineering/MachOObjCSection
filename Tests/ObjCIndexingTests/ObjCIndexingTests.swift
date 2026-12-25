@@ -69,7 +69,7 @@ struct ObjCIndexingTests {
 
     /// The Mach-O image this test bundle itself was linked into — the one
     /// carrying the fixtures declared above.
-    private static func fixtureImage() throws -> (machO: MachOImage, path: String) {
+    static func fixtureImage() throws -> (machO: MachOImage, path: String) {
         let imageNameC = try #require(class_getImageName(ObjCIndexingFixtureHost.self))
         let imagePath = String(cString: imageNameC)
 
