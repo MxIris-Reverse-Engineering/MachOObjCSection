@@ -34,29 +34,13 @@ enum MalformedFixture {
     @end
     """
 
-    private enum WorkingDirectoryCleanup {
-        nonisolated(unsafe) static var directories: [URL] = []
-        static let registration: Void = {
-            atexit {
-                for directory in WorkingDirectoryCleanup.directories {
-                    try? FileManager.default.removeItem(at: directory)
-                }
-            }
-        }()
-    }
-
     private struct CompilationError: Swift.Error, CustomStringConvertible {
         let diagnostics: String
         var description: String { "malformed fixture compilation failed:\n\(diagnostics)" }
     }
 
     private static func makeWorkingDirectory() throws -> URL {
-        let workingDirectory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("MalformedFixture-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: workingDirectory, withIntermediateDirectories: true)
-        _ = WorkingDirectoryCleanup.registration
-        WorkingDirectoryCleanup.directories.append(workingDirectory)
-        return workingDirectory
+        try SuppliedClassFixture.makeWorkingDirectory(named: "MalformedFixture")
     }
 
     private static let compilation: Result<URL, any Swift.Error> = Result {
