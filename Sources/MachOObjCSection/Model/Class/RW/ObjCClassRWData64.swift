@@ -21,7 +21,11 @@ public struct ObjCClassRWData64: LayoutWrapper, ObjCClassRWDataProtocol {
         public let index: UInt16
         public let ro_or_rw_ext: Pointer
 
+        /// Always 0: not every class has it, so it is not read. See
+        /// ``allocatedSize``.
         public let firstSubclass: Pointer
+        /// Always 0: not every class has it, so it is not read. See
+        /// ``allocatedSize``.
         public let nextSiblingClass: Pointer
     }
 
@@ -32,5 +36,26 @@ public struct ObjCClassRWData64: LayoutWrapper, ObjCClassRWDataProtocol {
     public init(layout: Layout, offset: Int) {
         self.layout = layout
         self.offset = offset
+    }
+}
+
+extension ObjCClassRWData64.Layout {
+    /// How much of its `class_rw_t` every class has: up to and including
+    /// `ro_or_rw_ext`. On macOS 27 the runtime allocates no more for a class,
+    /// and the whole for a metaclass alone; what follows is other memory's, or
+    /// cannot be read at all.
+    static let allocatedSize = 16
+
+    /// Reads the first ``allocatedSize`` bytes at `pointer`, and nothing past
+    /// them.
+    init(readingAllocatedPartAt pointer: UnsafeRawPointer) {
+        self.init(
+            flags: pointer.load(as: UInt32.self),
+            witness: pointer.load(fromByteOffset: 4, as: UInt16.self),
+            index: pointer.load(fromByteOffset: 6, as: UInt16.self),
+            ro_or_rw_ext: pointer.load(fromByteOffset: 8, as: UInt64.self),
+            firstSubclass: 0,
+            nextSiblingClass: 0
+        )
     }
 }
