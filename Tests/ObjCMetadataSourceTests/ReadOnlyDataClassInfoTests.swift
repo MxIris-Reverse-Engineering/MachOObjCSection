@@ -134,8 +134,9 @@ struct ReadOnlyDataClassInfoTests {
     @Test("Nothing is read where no class_ro_t fits")
     func nothingIsReadOutsideTheImage() throws {
         let file = try ReadOnlyDataFixture.FileImage.testBundle.machOFile()
+        let fileURL = try #require(file.url)
         let fileSize = try #require(
-            try FileManager.default.attributesOfItem(atPath: file.url.path)[.size] as? Int
+            try FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? Int
         )
         #expect(ObjCClassROData64(offset: -8, in: file) == nil)
         #expect(ObjCClassROData64(offset: fileSize, in: file) == nil)

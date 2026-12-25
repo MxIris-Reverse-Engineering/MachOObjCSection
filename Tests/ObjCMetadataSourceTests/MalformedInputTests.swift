@@ -127,7 +127,8 @@ struct MalformedInputTests {
         let child = try #require(machO.objc.classes64?.first { $0.classROData(in: machO)?.name(in: machO) != "MalformedBase" })
         let readOnlyData = try #require(child.classROData(in: machO))
         let resolved = try #require(machO.resolveRebase(readOnlyData.unresolvedValue(of: .name)))
-        let fileSize = try #require(try FileManager.default.attributesOfItem(atPath: machO.url.path)[.size] as? Int)
+        let fileURL = try #require(machO.url)
+        let fileSize = try #require(try FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? Int)
         #expect(resolved.offset > fileSize)
     }
 
