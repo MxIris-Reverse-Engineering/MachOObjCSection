@@ -6,14 +6,14 @@ import Testing
 /// is remembered for removal. Remembering them without a lock crashed the
 /// whole test process now and then.
 @Suite struct FixtureWorkingDirectoryTests {
-    @Test func directoriesMadeAtTheSameTimeAreAllRemembered() {
-        let name = "MadeAtTheSameTime"
-        let count = 256
-        DispatchQueue.concurrentPerform(iterations: count) { _ in
-            _ = try? SuppliedClassFixture.makeWorkingDirectory(named: name)
+    /// Nothing but the remembering is done at the same time, and often:
+    /// whatever else a thread does in between keeps the threads apart.
+    @Test func directoriesRememberedAtTheSameTimeAreAllKept() {
+        let directories = (0 ..< 10_000).map { URL(fileURLWithPath: "/directory-\($0)", isDirectory: true) }
+        let remembered = RememberedDirectories()
+        DispatchQueue.concurrentPerform(iterations: directories.count) { index in
+            remembered.remember(directories[index])
         }
-        let remembered = SuppliedClassFixture.workingDirectories
-            .filter { $0.lastPathComponent.hasPrefix(name) }
-        #expect(Set(remembered).count == count)
+        #expect(remembered.all.count == directories.count)
     }
 }
