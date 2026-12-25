@@ -4,6 +4,7 @@ import MachOKit
 import ObjCIndexing
 import ObjCInterface
 import ObjCMetadataSource
+import Semantic
 internal import MachOKitExtensions
 
 /// Recording relationships only adds a table to the index: everything the
