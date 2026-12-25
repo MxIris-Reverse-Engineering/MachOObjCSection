@@ -169,17 +169,6 @@ enum SelfBindFixture {
     @end
     """
 
-    private enum WorkingDirectoryCleanup {
-        nonisolated(unsafe) static var directories: [URL] = []
-        static let registration: Void = {
-            atexit {
-                for directory in WorkingDirectoryCleanup.directories {
-                    try? FileManager.default.removeItem(at: directory)
-                }
-            }
-        }()
-    }
-
     private struct CompilationError: Swift.Error, CustomStringConvertible {
         let diagnostics: String
         var description: String { "self-bind fixture compilation failed:\n\(diagnostics)" }
@@ -187,11 +176,7 @@ enum SelfBindFixture {
 
     private static func compile(format: FixupFormat) -> Result<URL, any Swift.Error> {
         Result {
-            let workingDirectory = FileManager.default.temporaryDirectory
-                .appendingPathComponent("SelfBindFixture-\(format.rawValue)-\(UUID().uuidString)")
-            try FileManager.default.createDirectory(at: workingDirectory, withIntermediateDirectories: true)
-            _ = WorkingDirectoryCleanup.registration
-            WorkingDirectoryCleanup.directories.append(workingDirectory)
+            let workingDirectory = try SuppliedClassFixture.makeWorkingDirectory(named: "SelfBindFixture-\(format.rawValue)")
 
             let sourceURL = workingDirectory.appendingPathComponent("Fixture.m")
             let libraryURL = workingDirectory.appendingPathComponent("libSelfBindFixture.dylib")
