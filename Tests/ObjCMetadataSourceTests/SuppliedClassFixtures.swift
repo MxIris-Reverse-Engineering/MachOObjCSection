@@ -6,6 +6,21 @@ import MachOObjCSection
 import ObjCIndexing
 import ObjCMetadataSource
 
+/// Directories to remove later. Suites run in parallel, so several may be
+/// remembered at the same time.
+final class RememberedDirectories: @unchecked Sendable {
+    private let lock = NSLock()
+    private var directories: [URL] = []
+
+    var all: [URL] {
+        lock.withLock { directories }
+    }
+
+    func remember(_ directory: URL) {
+        lock.withLock { directories.append(directory) }
+    }
+}
+
 /// Fixtures for the classes a host supplies to `ObjCInterfaceIndexer`, compiled
 /// once per process into a temporary directory.
 enum SuppliedClassFixture {
@@ -22,38 +37,23 @@ enum SuppliedClassFixture {
     }
 
     private enum WorkingDirectoryCleanup {
-        private static let lock = NSLock()
-        nonisolated(unsafe) private static var registeredDirectories: [URL] = []
-        private static let registration: Void = {
+        static let directories = RememberedDirectories()
+        static let registration: Void = {
             atexit {
-                for directory in WorkingDirectoryCleanup.directories {
+                for directory in WorkingDirectoryCleanup.directories.all {
                     try? FileManager.default.removeItem(at: directory)
                 }
             }
         }()
-
-        static var directories: [URL] {
-            lock.withLock { registeredDirectories }
-        }
-
-        static func removeAtExit(_ directory: URL) {
-            _ = registration
-            lock.withLock { registeredDirectories.append(directory) }
-        }
-    }
-
-    /// The directories made so far, all of them removed when the process exits.
-    static var workingDirectories: [URL] {
-        WorkingDirectoryCleanup.directories
     }
 
     /// A new directory for a fixture's files, removed when the process exits.
-    /// Suites run in parallel, so several may ask for one at the same time.
     static func makeWorkingDirectory(named name: String) throws -> URL {
         let workingDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent("\(name)-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: workingDirectory, withIntermediateDirectories: true)
-        WorkingDirectoryCleanup.removeAtExit(workingDirectory)
+        _ = WorkingDirectoryCleanup.registration
+        WorkingDirectoryCleanup.directories.remember(workingDirectory)
         return workingDirectory
     }
 
