@@ -41,13 +41,14 @@ public final class ObjCResolutionSession: @unchecked Sendable {
         case file(path: String, headerStartOffset: Int, headerStartOffsetInCache: Int)
 
         /// The identity of `source`, `nil` for a kind of source this session
-        /// does not know, whose values are then parsed every time.
+        /// does not know, whose values are then parsed every time, and for a
+        /// file opened from bytes in memory, which no path tells from another.
         init?(_ source: some ObjCMetadataSource) {
             if let image = source as? MachOImage {
                 self = .loadedImage(headerAddress: UInt(bitPattern: image.ptr))
-            } else if let file = source as? MachOFile {
+            } else if let file = source as? MachOFile, let fileURL = file.url {
                 self = .file(
-                    path: file.url.path,
+                    path: fileURL.path,
                     headerStartOffset: file.headerStartOffset,
                     headerStartOffsetInCache: file.headerStartOffsetInCache
                 )

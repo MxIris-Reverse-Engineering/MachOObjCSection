@@ -127,7 +127,9 @@ let package = Package(
                 // bytes it mapped a file into (`fileBytes`, SPI `Support`),
                 // which every read of this package goes through instead of a
                 // mapping of its own.
-                from: "0.55.102"
+                // 0.57.100, over upstream 0.57.0, opens a file from bytes in
+                // memory too, so `MachOFile.url` is optional.
+                from: "0.57.100"
             )
         ),
         .package(
@@ -181,8 +183,10 @@ let package = Package(
                 // the slot; the selector references `ObjCCodeReferences`
                 // records depend on it, and against 3.3.0 they silently go
                 // missing (MachOSwiftSection's proposal
-                // cross-reference-recall-gaps), so 3.4.0 is the floor now.
-                "3.4.0"..<"4.0.0"
+                // cross-reference-recall-gaps), so 3.4.0 is the floor from
+                // then. 3.13.0 is the first release built against MachOKit
+                // 0.57.100.
+                "3.13.0"..<"4.0.0"
             )
         ),
         .package(
