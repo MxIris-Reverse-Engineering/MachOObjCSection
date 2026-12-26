@@ -89,7 +89,7 @@ struct LateSegmentMethodListTests {
         try #require(list.listKind != .pointer)
         // The code lies in the first segment, where both ways of counting agree.
         let symbolNames = Dictionary(machO.symbols.map { ($0.offset - startAddress, $0.name) }, uniquingKeysWith: { first, _ in first })
-        let methods = list.methods(in: machO).map { Method(name: $0.name, types: $0.types, implementationSymbol: symbolNames[Int($0.imp)]) }
+        let methods = try #require(list.methods(in: machO)).map { Method(name: $0.name, types: $0.types, implementationSymbol: symbolNames[Int($0.imp)]) }
         #expect(Set(methods) == Self.expected)
     }
 }
