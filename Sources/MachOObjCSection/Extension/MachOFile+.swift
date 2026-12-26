@@ -66,6 +66,22 @@ extension MachOFile {
         fileBytesAndOffset(forOffset: resolved.offset)
     }
 
+    /// Whether `address` lies in memory the file keeps no bytes of (`__bss`),
+    /// which holds zeros when the image is loaded. `fileOffset(of:)` answers for
+    /// such an address too, with a place in whatever segment comes next.
+    ///
+    /// Never so in a dyld cache, whose files hold those zeros.
+    func isZeroFilled(atAddress address: UInt64) -> Bool {
+        guard !isLoadedFromDyldCache else { return false }
+        let address = stripPointerTags(of: address)
+        return segments.contains { segment in
+            let startAddress = UInt64(truncatingIfNeeded: segment.virtualMemoryAddress)
+            guard address >= startAddress else { return false }
+            let distance = address - startAddress
+            return distance < UInt64(truncatingIfNeeded: segment.virtualMemorySize) && distance >= UInt64(truncatingIfNeeded: segment.fileSize)
+        }
+    }
+
     /// Where the list `entry` leads to is; `nil` outside a dyld cache, and
     /// where a damaged entry leads before the cache's start.
     func relativeListLocation(
@@ -148,24 +164,18 @@ extension MachOFile {
             )
         }
 
-        if let resolved = cached.resolveOptionalRebase(
-            at: offset
-        ) {
-            guard let resolvedFileOffset = fileOffset(of: resolved) else {
+        // Both answer how far the target lies from the image's start. That is no
+        // place in the file once zero-filled memory lies in between, and in an
+        // executable, whose unmapped first segment covers every such distance,
+        // `fileOffset(of:)` answers it back unchanged.
+        if let targetDistance = cached.resolveOptionalRebase(at: offset) ?? resolveSelfBind(fileOffset: Int(offset)) {
+            // A fileset's fixups count from the outer file's start.
+            let address = targetDistance &+ ((fileset ?? self).preferredLoadAddress ?? 0)
+            guard let resolvedFileOffset = fileOffset(of: address) else {
                 return nil
             }
             return .init(
-                address: resolved,
-                offset: resolvedFileOffset
-            )
-        }
-
-        if let selfBindTarget = resolveSelfBind(fileOffset: Int(offset)) {
-            guard let resolvedFileOffset = fileOffset(of: selfBindTarget) else {
-                return nil
-            }
-            return .init(
-                address: selfBindTarget,
+                address: address,
                 offset: resolvedFileOffset
             )
         }

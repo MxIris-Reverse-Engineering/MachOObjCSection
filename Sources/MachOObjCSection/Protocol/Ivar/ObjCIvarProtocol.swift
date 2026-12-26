@@ -47,11 +47,14 @@ extension ObjCIvarProtocol {
         let unresolved = unresolvedValue(of: .offset)
         guard let resolved = machO.resolveRebase(unresolved) else { return nil }
 
+        // A field whose place the Swift compiler does not know: its variable holds
+        // zero until the runtime lays the class out.
+        guard !machO.isZeroFilled(atAddress: resolved.address) else { return 0 }
+
         guard let (fileBytes, fileOffset) = machO.fileBytesAndOffset(forResolvedValue: resolved) else {
             return nil
         }
 
-        // Zero-fill (`__bss`) has no bytes in the file to read the offset from.
         return fileBytes.readDataInFile(
             offset: numericCast(fileOffset),
             length: MemoryLayout<UInt32>.size
