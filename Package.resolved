@@ -1,5 +1,5 @@
 {
-  "originHash" : "dcb6e4069f2c3b3d93be0b9e844dd723afbc751956d6acd62fcd397290135484",
+  "originHash" : "df32d8fb2b0b40c36379b5c81b36cdc03b8f01e770d8e9c8ea736208a63f41aa",
   "pins" : [
     {
       "identity" : "associatedobject",
@@ -8,6 +8,15 @@
       "state" : {
         "revision" : "f358e1ccf6761b9d1d53136022a65c601cdc4da3",
         "version" : "0.15.0"
+      }
+    },
+    {
+      "identity" : "capstone",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/MxIris-Reverse-Engineering/capstone",
+      "state" : {
+        "revision" : "014bd26c754afcbfec4663730b243777814594f5",
+        "version" : "6.0.102"
       }
     },
     {
@@ -24,8 +33,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/MxIris-Reverse-Engineering/MachOKit",
       "state" : {
-        "revision" : "af92491e491b086a4e93df0702a55b118c259b09",
-        "version" : "0.55.102"
+        "revision" : "46464aa9e55622b285cfc58334561bdaded65f0b",
+        "version" : "0.57.100"
       }
     },
     {
@@ -33,8 +42,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/MxIris-Reverse-Engineering/MachOKitExtensions",
       "state" : {
-        "revision" : "5282f821b5a13712dfcbfc5b6f62a2fe22b123a1",
-        "version" : "3.4.0"
+        "revision" : "03d1f6794de9806b8c36ea119fd7bad5015aa27e",
+        "version" : "3.13.0"
       }
     },
     {
@@ -110,6 +119,15 @@
       }
     },
     {
+      "identity" : "swift-capstone",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/MxIris-Reverse-Engineering/swift-capstone",
+      "state" : {
+        "revision" : "90f8c5a764a3e119cde67dadbbb48a66aa41f700",
+        "version" : "7.1.0"
+      }
+    },
+    {
       "identity" : "swift-collections",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-collections",
@@ -132,8 +150,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/p-x9/swift-fileio.git",
       "state" : {
-        "revision" : "13a83389fb4844f279b43012c4b8d7a3f95773bf",
-        "version" : "0.15.1"
+        "revision" : "02198978c92aad9339ae2258e5d419fe366c157b",
+        "version" : "0.16.1"
       }
     },
     {
