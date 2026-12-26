@@ -148,24 +148,18 @@ extension MachOFile {
             )
         }
 
-        if let resolved = cached.resolveOptionalRebase(
-            at: offset
-        ) {
-            guard let resolvedFileOffset = fileOffset(of: resolved) else {
+        // Both answer how far the target lies from the image's start. That is no
+        // place in the file once zero-filled memory lies in between, and in an
+        // executable, whose unmapped first segment covers every such distance,
+        // `fileOffset(of:)` answers it back unchanged.
+        if let targetDistance = cached.resolveOptionalRebase(at: offset) ?? resolveSelfBind(fileOffset: Int(offset)) {
+            // A fileset's fixups count from the outer file's start.
+            let address = targetDistance &+ ((fileset ?? self).preferredLoadAddress ?? 0)
+            guard let resolvedFileOffset = fileOffset(of: address) else {
                 return nil
             }
             return .init(
-                address: resolved,
-                offset: resolvedFileOffset
-            )
-        }
-
-        if let selfBindTarget = resolveSelfBind(fileOffset: Int(offset)) {
-            guard let resolvedFileOffset = fileOffset(of: selfBindTarget) else {
-                return nil
-            }
-            return .init(
-                address: selfBindTarget,
+                address: address,
                 offset: resolvedFileOffset
             )
         }
