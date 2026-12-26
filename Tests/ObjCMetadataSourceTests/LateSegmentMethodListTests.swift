@@ -12,11 +12,6 @@ import MachOKit
 /// Two libraries of one source, one linked the usual way; the list has to read the
 /// same in both.
 struct LateSegmentMethodListTests {
-    private struct CompilationError: Swift.Error, CustomStringConvertible {
-        let diagnostics: String
-        var description: String { "fixture compilation failed:\n\(diagnostics)" }
-    }
-
     private static let source = """
     #import <Foundation/Foundation.h>
     char zeroFilledMemory[0x40000];
@@ -35,19 +30,9 @@ struct LateSegmentMethodListTests {
         let sourceURL = workingDirectory.appendingPathComponent("Walker.m")
         let libraryURL = workingDirectory.appendingPathComponent("libWalker.dylib")
         try source.write(to: sourceURL, atomically: true, encoding: .utf8)
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
-        process.arguments = [
+        try SuppliedClassFixture.run([
             "clang", "-dynamiclib", "-fobjc-arc", "-framework", "Foundation", "-arch", "arm64", "-mmacosx-version-min=14.0",
-        ] + (movesMethodLists ? ["-Wl,-rename_section,__TEXT,__objc_methlist,__RODATA,__objc_methlist"] : []) + [sourceURL.path, "-o", libraryURL.path]
-        let standardErrorPipe = Pipe()
-        process.standardError = standardErrorPipe
-        try process.run()
-        let diagnosticsData = standardErrorPipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        guard process.terminationStatus == 0 else {
-            throw CompilationError(diagnostics: String(decoding: diagnosticsData, as: UTF8.self))
-        }
+        ] + (movesMethodLists ? ["-Wl,-rename_section,__TEXT,__objc_methlist,__RODATA,__objc_methlist"] : []) + [sourceURL.path, "-o", libraryURL.path])
         return try MachOFile(url: libraryURL)
     }
 
