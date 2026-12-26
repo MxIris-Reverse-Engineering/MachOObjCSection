@@ -334,12 +334,22 @@ func makeIndexer() -> ObjCInterfaceIndexer<MachOImage>
 - **`machO` 要在索引器被查询期间一直可读。** 按需解析会回去读它，不只是 `prepare()` 时读一次：文件模式下
   别提前关掉或放掉 `MachOFile` 背后的映射，镜像模式下别卸载镜像。
 
+## 库调用方：查子类与采纳者
+
+创建索引器时传 `recordsRelationships: true`，`prepare()` 之后从 `relationshipTable` 取这个镜像的[关系表](../Glossary.md#objcrelationshiptable关系表)；不传就是 `nil`，也不多花时间和内存。用法见 README 的 ObjCIndexing 一节，下面几条在签名里看不出来：
+
+- **一张表只说自己镜像的事。** `directSubclasses(ofClassNamed:)` 的参数可以是任何镜像的类，答案只有本镜像声明的子类。跨镜像要自己逐张问；还要并上 Swift 元数据的，用 MachOSwiftSection 的 `TypeRelationships`。
+- **分类加上的采纳，`imagePath` 是分类所在的镜像。** 被扩展的类可以在别的镜像里，所以 `adopters(ofProtocolNamed:)` 给出的类不一定在 `classNames` 里。
+- **`adoptedProtocolNames(ofClassNamed:)` 不含分类加上的协议**，`adopters(ofProtocolNamed:)` 两种都有。
+- **协议表列的是镜像带着的协议。** 编译时见过声明就会带一份，不代表协议是这个镜像定义的。
+- **越过镜像的父类链能走多远看读法。** 已加载的镜像与 dyld cache 里的镜像能读到根类；单独的文件只有紧挨着的那一层。
+
 ## 库调用方：没有 class object 的类由宿主补充
 
 带 ObjC 祖先的 Swift 类里有三种不在 `__objc_classlist`：泛型类，以及经 `__objc_stublist`
 注册的类（超类在开了 library evolution 的别的模块里，或超类是泛型）。索引器只遍历类列表，
 看不到它们；它们的 `class_ro_t` 要读 Swift metadata 才找得到，本库不读，由宿主
-（MachOSwiftSection）算好后经 `init(machO:imagePath:suppliedClasses:eventHandler:)` 传进来，
+（MachOSwiftSection）算好后经 `init(machO:imagePath:suppliedClasses:recordsRelationships:eventHandler:)` 传进来，
 术语见[补充类](../Glossary.md#supplied-class补充类)。命令行不接这个入口。下面几条在签名里看不出来：
 
 - **偏移约定与 `ObjCClassRODataProtocol.offset` 相同。** 独立二进制是 slice 内的文件偏移，

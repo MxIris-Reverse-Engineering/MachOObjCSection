@@ -3,7 +3,7 @@
 - **对应提案**: [0001](../Evolutions/0001-objc-rendering-and-indexing-downstreaming.md)
 - **后续订正**: [0005](../Evolutions/0005-adopt-frameworktoolbox-utilities.md) 推翻了 0001 关于
   Linux 与 FrameworkToolbox 的两条判断，本文相应两节已更新
-- **最后更新**: 2026-12-17
+- **最后更新**: 2026-12-26
 
 这份文档记录 0001 落地过程中那些**从代码本身看不出来**的决策：为什么某条看起来更简单的路走不通，
 以及哪些地方与提案的设想不一致。提案是决策快照，保持原貌；实际实现的偏差记在这里。
@@ -15,7 +15,7 @@ MachOObjCSection          纯解析，未改动
         ↑
 ObjCDeclarationRendering  ObjC*Info → SemanticString；ObjCGenerationOptions 也在这一层
         ↑
-ObjCIndexing              索引；继承/遵守关系经事件广播（见 0003），记录里另留直接关系的名字
+ObjCIndexing              索引；继承/遵守关系经事件广播（见 0003），点名要才另建关系表；记录里留直接关系的名字
         ↑
 ObjCInterface             strip 过滤 + 渲染编排入口
 ```
@@ -140,7 +140,7 @@ MachOSwiftSection 同时 import `MachOKitExtensions` 和 `FoundationToolbox`，�
 
 **现状（0005 之后）**：索引器的存储直接用 `FrameworkToolbox` 的 `@Mutex` 宏，
 `ObjCIndexing` 依赖 `SwiftStdlibToolbox`。2026-12-09 起是八个：struct、union、导出状态、export index，
-以及类、补充类、协议、category 各一张记录表（见[索引只留记录，成员打印时才解析](#索引只留记录成员打印时才解析)）。
+以及类、补充类、协议、category 各一张记录表（见[索引只留记录，成员打印时才解析](#索引只留记录成员打印时才解析)）；后来又加了几个，2026-12-26 加的是关系表。
 
 ```swift
 @Mutex
@@ -204,10 +204,28 @@ RuntimeViewer 侧在 `RuntimeObjCSection.makeEventHandler(forwardingTo:)` 里把
 > 连带的另一处反转：当时的合并把两条通道并成一条是为了让调用方少接一个东西；0003 之后
 > handler 从「可选的观察者」变成了「必需的数据通道」，`eventHandler` 传 `nil` 不再是
 > 「不关心进度」，而是「放弃关系数据」。
+>
+> 2026-12-26 起又有第二个出口：创建时传 `recordsRelationships: true` 的索引器留下一张 `ObjCRelationshipTable`，要关系数据不必再装 handler，见下文[关系表：点名要才建](#关系表点名要才建)。
 
 phase 名去掉了 `ObjC` 前缀（`.indexingObjCSubclasses` → `.indexingSubclasses`）：库只索引 ObjC，
 不必再限定；而 RuntimeViewer 的 `RuntimeObjectsLoadingProgress.Phase` 横跨 ObjC 与 Swift 两半，
 保留前缀才不歧义。映射表在 `Core/ObjCIndexingEvent+LoadingProgress.swift`。
+
+## 关系表：点名要才建
+
+`ObjCRelationshipTable`（`Sources/ObjCIndexing/ObjCRelationshipTable.swift`）存一个镜像的继承、采纳与协议细化关系，正反两个方向都能查。它出自 MachOSwiftSection 的提案 `type-relationship-queries`：跨镜像、跨 ObjC 与 Swift 的关系查询原来只有 RuntimeViewer 有，下沉到库里只留一份实现，ObjC 的单镜像事实归本库。
+
+[0003](../Evolutions/0003-objc-relationship-tables-return-to-application.md) 当初把反向表移出去，理由有两条，新表都避开了：
+
+- **所有调用方都要付钱。** 现在由 `recordsRelationships` 决定，默认关闭，`relationshipTable` 是 `nil`，`prepare()` 不多做任何事。
+- **跨镜像的聚合没人读、又没有注销操作，造成内存泄漏。** 本库不再提供聚合。表是值类型，只有名字，不引用索引器或镜像；把几张表合起来是上一层的事。
+
+几条从代码里看不出来的选择：
+
+- **在走查时记，不从记录事后重建。** 记录存在字典里，迭代顺序每个进程不同；category 的记录以唯一名为键，同名的会互相覆盖。走查时按 `__objc_classlist` 的顺序记，结果才稳定，也与事件流折叠出来的一致。
+- **与事件流并存。** 事件还承担进度汇报，也有下游在用，保持原样；同一趟走查既发事件又填表。`ObjCRelationshipTableTests` 拿 AppKit 核对过两者逐条相同。
+- **同一个类可能在采纳者里出现两次**：类内声明一次、category 又加一次，而两条的 `isSwiftStable` 不同。category 所在镜像解析不到目标类时记 `false`，留着两条让调用方自己判断，三个字段全同的才合并。
+- **越过镜像的父类链按父类共用。** 只有父类不在本镜像的类才需要，每个这样的父类读一次链，几十个同父类的子类共用一份。
 
 ## 索引只留记录，成员打印时才解析
 

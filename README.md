@@ -490,7 +490,7 @@ ObjCMetadataSource        one generic entry point onto MachOFile and MachOImage 
         ↑
 ObjCDeclarationRendering  ObjCClassInfo & co. → SemanticString
         ↑
-ObjCIndexing              per-binary index; broadcasts inheritance / conformance
+ObjCIndexing              per-binary index; inheritance / conformance on request
         ↑
 ObjCInterface             strip filtering + rendering entry point
 
@@ -758,11 +758,26 @@ for className in indexer.classNames {
 
 The session is safe to share between tasks printing the same image at once.
 
-Inheritance and protocol adoption are **not** stored. The indexer reports them as it walks,
-through the same `eventHandler` that carries progress, and folding them into whatever shape
-you need is yours to do. Keeping those reverse tables eagerly cost time and memory
-proportional to an image's class and category count — a bill every caller paid, including
-the ones that only ever rendered a single declaration:
+What subclasses what, and what adopts what, the indexer keeps only when asked to — a caller rendering a single declaration has no use for it, and it costs time and memory proportional to the image's classes and categories. Ask at `init`, and `prepare()` leaves an `ObjCRelationshipTable`:
+
+```swift
+let indexer = ObjCInterfaceIndexer(
+    machO: machO,
+    imagePath: machO.imagePath,
+    recordsRelationships: true
+)
+try await indexer.prepare()
+
+if let relationships = indexer.relationshipTable {
+    relationships.directSubclasses(ofClassNamed: "NSView")        // a reference per subclass this image declares
+    relationships.adopters(ofProtocolNamed: "NSCopying")          // inline adoptions first, then those categories add
+    relationships.refiningProtocolNames(ofProtocolNamed: "NSCopying")
+}
+```
+
+The table holds names only, so it can outlive the indexer, and it speaks for its own image: a subclass another image declares is in that image's table. `superclassNamesBeyondImage(ofClassNamed:)` names the superclasses past the image's edge as far as the class objects lead. Joining the tables of several images, and those with what Swift metadata says, is [MachOSwiftSection](https://github.com/MxIris-Reverse-Engineering/MachOSwiftSection)'s `TypeRelationships`.
+
+For any other shape, fold the relationships yourself: the indexer reports each one as it walks, through the same `eventHandler` that carries progress, whether or not it keeps a table:
 
 ```swift
 var subclassesByClassName: [String: [String]] = [:]

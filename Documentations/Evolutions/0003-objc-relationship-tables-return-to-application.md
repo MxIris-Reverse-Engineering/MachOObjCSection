@@ -8,6 +8,7 @@
 - **关联提案**:
   - [0001](0001-objc-rendering-and-indexing-downstreaming.md)（**部分修订其范围判断**，0001 保持 `Implemented` 原貌不动）
   - [0002](0002-objc-machofile-genericization-and-cli.md)（**本提案应先于 0002 落地**，理由见「与 0002 的先后」）
+  - 后续：MachOSwiftSection 的提案 `type-relationship-queries`（2026-12）让关系表回到本库，但改成点名要才建、不带聚合，本提案的两条动机仍然成立；见实现说明[「关系表：点名要才建」](../Internal/ObjCRenderingAndIndexingImplementation.md#关系表点名要才建)
 - **实现分支 / PR**: 待定
 - **配套文档**: [ObjC 渲染层与索引层的实现说明](../Internal/ObjCRenderingAndIndexingImplementation.md)（已更新：分层图，以及「事件通道」一节里被本提案推翻的那段结论）
 
