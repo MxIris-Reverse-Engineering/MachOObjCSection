@@ -1,8 +1,8 @@
 /// What one image's Objective-C metadata says about how its classes and
 /// protocols relate, by runtime name, both ways round: a class's superclass
-/// and a superclass's subclasses, the protocols a class adopts and a
-/// protocol's adopters, the protocols a protocol refines and those refining
-/// it.
+/// and a superclass's subclasses, the protocols a class adopts, by itself or
+/// through a category, and a protocol's adopters, the protocols a protocol
+/// refines and those refining it.
 ///
 /// ``ObjCInterfaceIndexer`` builds one during ``ObjCInterfaceIndexer/prepare()``
 /// when it is created with `recordsRelationships: true`; see
@@ -49,7 +49,14 @@ public struct ObjCRelationshipTable: Sendable {
     /// was compiled, not only the image's own.
     public let protocolNames: [String]
 
+    /// The names of the classes, whichever image declares them, that a category
+    /// of this image makes adopt a protocol, each once, in the order the image
+    /// lists the categories.
+    public let categoryAdopterNames: [String]
+
     private let classFactsByName: [String: ClassFacts]
+
+    private let categoryAdoptedProtocolNamesByClassName: [String: [String]]
 
     private let adoptedProtocolNamesByProtocolName: [String: [String]]
 
@@ -85,10 +92,27 @@ public struct ObjCRelationshipTable: Sendable {
     }
 
     /// The names of the protocols the class itself adopts, in declaration
-    /// order. What categories add is not among them; ``adopters(ofProtocolNamed:)``
-    /// has both. Empty for a class the image does not declare.
+    /// order. What categories add is in
+    /// ``categoryAdoptedProtocolNames(ofClassNamed:)`` instead, and
+    /// ``adopters(ofProtocolNamed:)`` has both. Empty for a class the image does
+    /// not declare.
     public func adoptedProtocolNames(ofClassNamed className: String) -> [String] {
         classFactsByName[className]?.adoptedProtocolNames ?? []
+    }
+
+    /// The names of the protocols this image's categories make the class adopt,
+    /// each once, in the order the image lists the categories and each category
+    /// its protocols. One the class adopts itself as well is among them.
+    ///
+    /// The class can be any image's. A standalone file names another image's
+    /// Swift class by the symbol the category is bound to (`_$s…CN`), as it
+    /// does in ``adopters(ofProtocolNamed:)``.
+    ///
+    /// The linker merges a category on a class of the same image into the
+    /// class, so its protocols are mostly found in
+    /// ``adoptedProtocolNames(ofClassNamed:)`` instead.
+    public func categoryAdoptedProtocolNames(ofClassNamed className: String) -> [String] {
+        categoryAdoptedProtocolNamesByClassName[className] ?? []
     }
 
     /// The class's superclasses from the nearest one this image does not
@@ -168,6 +192,10 @@ extension ObjCRelationshipTable {
 
         private var classFactsByName: [String: ClassFacts] = [:]
 
+        private var categoryAdopterNames: [String] = []
+
+        private var categoryAdoptedProtocolNamesByClassName: [String: [String]] = [:]
+
         private var protocolNames: [String] = []
 
         private var adoptedProtocolNamesByProtocolName: [String: [String]] = [:]
@@ -216,6 +244,13 @@ extension ObjCRelationshipTable {
             adoptedProtocolNames: [String],
             isSwiftStable: Bool
         ) {
+            if !adoptedProtocolNames.isEmpty, categoryAdoptedProtocolNamesByClassName[className] == nil {
+                categoryAdopterNames.append(className)
+            }
+            for protocolName in adoptedProtocolNames
+            where categoryAdoptedProtocolNamesByClassName[className]?.contains(protocolName) != true {
+                categoryAdoptedProtocolNamesByClassName[className, default: []].append(protocolName)
+            }
             recordAdoptions(
                 of: adoptedProtocolNames,
                 by: ClassReference(className: className, imagePath: imagePath, isSwiftStable: isSwiftStable)
@@ -265,7 +300,9 @@ extension ObjCRelationshipTable {
                 imagePath: imagePath,
                 classNames: classNames,
                 protocolNames: protocolNames,
+                categoryAdopterNames: categoryAdopterNames,
                 classFactsByName: classFactsByName,
+                categoryAdoptedProtocolNamesByClassName: categoryAdoptedProtocolNamesByClassName,
                 adoptedProtocolNamesByProtocolName: adoptedProtocolNamesByProtocolName,
                 subclassesByClassName: subclassesByClassName,
                 adoptersByProtocolName: adoptersByProtocolName,

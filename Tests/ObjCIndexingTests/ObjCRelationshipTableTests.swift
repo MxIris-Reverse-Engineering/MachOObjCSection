@@ -91,6 +91,18 @@ struct ObjCRelationshipTableTests {
         #expect(!table.containsClass(named: "NSURL"))
     }
 
+    /// The class need not be the image's, unlike for what the class itself
+    /// adopts.
+    @Test("The protocols categories add are found by the class they extend, whichever image declares it")
+    func categoryAdoptedProtocolNames() async throws {
+        let (table, _) = try await Self.fixtureTable()
+        #expect(table.categoryAdoptedProtocolNames(ofClassNamed: "NSURL") == [Self.fixtureProtocolName])
+        #expect(table.categoryAdopterNames.contains("NSURL"))
+        #expect(table.adoptedProtocolNames(ofClassNamed: "NSURL") == [])
+        // The class adopts the protocol itself.
+        #expect(table.categoryAdoptedProtocolNames(ofClassNamed: Self.fixtureClassName) == [])
+    }
+
     @Test("A class is found with its superclass, its protocols and its subclasses")
     func classFactsReadBothWays() async throws {
         let (table, imagePath) = try await Self.fixtureTable()
@@ -124,6 +136,7 @@ struct ObjCRelationshipTableTests {
         #expect(table.superclassName(ofClassNamed: "NoSuchClass") == nil)
         #expect(table.superclassNamesBeyondImage(ofClassNamed: "NoSuchClass") == [])
         #expect(table.adoptedProtocolNames(ofClassNamed: "NoSuchClass") == [])
+        #expect(table.categoryAdoptedProtocolNames(ofClassNamed: "NoSuchClass") == [])
         #expect(table.directSubclasses(ofClassNamed: "NoSuchClass") == [])
         #expect(table.adoptedProtocolNames(ofProtocolNamed: "NoSuchProtocol") == nil)
         #expect(table.adopters(ofProtocolNamed: "NoSuchProtocol") == [])
@@ -198,6 +211,23 @@ struct ObjCRelationshipTableTests {
         #expect(table.adopters(ofProtocolNamed: "FixtureProtocol").map(\.className) == ["First", "Second"])
         #expect(table.protocolNames == ["RefiningProtocol"])
         #expect(table.refiningProtocolNames(ofProtocolNamed: "FixtureProtocol") == ["RefiningProtocol"])
+    }
+
+    /// The linker merges a category into a class of the same image, so no
+    /// library built with the defaults has a class with both.
+    @Test("What several categories add is listed once each, in their order, apart from what the class adopts")
+    func categoryAdoptionsKeepTheirOrder() {
+        var builder = ObjCRelationshipTable.Builder(imagePath: "/fixture/Image")
+        builder.recordClass(named: "Extended", superclassName: nil, adoptedProtocolNames: ["Inline", "Shared"], isSwiftStable: false)
+        builder.recordCategory(ofClassNamed: "Extended", adoptedProtocolNames: ["Second", "Shared"], isSwiftStable: false)
+        builder.recordCategory(ofClassNamed: "Other", adoptedProtocolNames: ["Elsewhere"], isSwiftStable: false)
+        builder.recordCategory(ofClassNamed: "Extended", adoptedProtocolNames: ["First", "Second"], isSwiftStable: false)
+        builder.recordCategory(ofClassNamed: "MethodsOnly", adoptedProtocolNames: [], isSwiftStable: false)
+        let table = builder.makeTable { _ in [] }
+        #expect(table.categoryAdoptedProtocolNames(ofClassNamed: "Extended") == ["Second", "Shared", "First"])
+        #expect(table.adoptedProtocolNames(ofClassNamed: "Extended") == ["Inline", "Shared"])
+        #expect(table.categoryAdoptedProtocolNames(ofClassNamed: "Other") == ["Elsewhere"])
+        #expect(table.categoryAdopterNames == ["Extended", "Other"])
     }
 
     // MARK: - Supplied Classes
@@ -315,15 +345,22 @@ struct ObjCRelationshipTableTests {
         classNames.formUnion(table.classNames.compactMap { table.superclassName(ofClassNamed: $0) })
         var protocolNames = Set(table.protocolNames)
         protocolNames.formUnion(table.classNames.flatMap { table.adoptedProtocolNames(ofClassNamed: $0) })
+        var categoryAdoptedProtocolNames: [String: [String]] = [:]
         for event in events {
             switch event {
             case .progress:
                 continue
             case .subclassIndexed(let className, let superclass, _, _):
                 classNames.formUnion([className, superclass])
-            case .conformanceIndexed(let className, let protocolName, _, _), .categoryConformanceIndexed(let className, let protocolName, _, _):
+            case .conformanceIndexed(let className, let protocolName, _, _):
                 classNames.insert(className)
                 protocolNames.insert(protocolName)
+            case .categoryConformanceIndexed(let className, let protocolName, _, _):
+                classNames.insert(className)
+                protocolNames.insert(protocolName)
+                if categoryAdoptedProtocolNames[className]?.contains(protocolName) != true {
+                    categoryAdoptedProtocolNames[className, default: []].append(protocolName)
+                }
             }
         }
 
@@ -333,12 +370,15 @@ struct ObjCRelationshipTableTests {
         let foldedTables = ObjCIndexingTests.RelationshipTables(events: events)
         let mismatchingClassNames = classNames.filter {
             table.directSubclasses(ofClassNamed: $0) != references(foldedTables.subclasses(of: $0))
+                || table.categoryAdoptedProtocolNames(ofClassNamed: $0) != categoryAdoptedProtocolNames[$0] ?? []
         }
         let mismatchingProtocolNames = protocolNames.filter {
             table.adopters(ofProtocolNamed: $0) != references(foldedTables.conformingClasses(toProtocol: $0))
         }
         #expect(!classNames.isEmpty)
         #expect(!protocolNames.isEmpty)
+        #expect(Set(table.categoryAdopterNames) == Set(categoryAdoptedProtocolNames.keys))
+        #expect(table.categoryAdopterNames.count == categoryAdoptedProtocolNames.count)
         #expect(mismatchingClassNames.isEmpty, "\(mismatchingClassNames.count) of \(classNames.count) differ: \(mismatchingClassNames.sorted().prefix(10))")
         #expect(mismatchingProtocolNames.isEmpty, "\(mismatchingProtocolNames.count) of \(protocolNames.count) differ: \(mismatchingProtocolNames.sorted().prefix(10))")
     }

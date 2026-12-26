@@ -225,6 +225,7 @@ phase 名去掉了 `ObjC` 前缀（`.indexingObjCSubclasses` → `.indexingSubcl
 - **在走查时记，不从记录事后重建。** 记录存在字典里，迭代顺序每个进程不同；category 的记录以唯一名为键，同名的会互相覆盖。走查时按 `__objc_classlist` 的顺序记，结果才稳定，也与事件流折叠出来的一致。
 - **与事件流并存。** 事件还承担进度汇报，也有下游在用，保持原样；同一趟走查既发事件又填表。`ObjCRelationshipTableTests` 拿 AppKit 核对过两者逐条相同。
 - **同一个类可能在采纳者里出现两次**：类内声明一次、category 又加一次，而两条的 `isSwiftStable` 不同。category 所在镜像解析不到目标类时记 `false`，留着两条让调用方自己判断，三个字段全同的才合并。
+- **category 加的协议按类名另存一份**（`categoryAdoptedProtocolNames(ofClassNamed:)`，有哪些类见 `categoryAdopterNames`），不并进类自己的 `adoptedProtocolNames(ofClassNamed:)`：后者与 `ObjCClassRecord` 逐条相同，而且类可以是别的镜像的，本镜像没有它的 class object。链接器把同一镜像里的 category 并进类，所以在系统镜像里查到的多半是加在别的镜像的类上的。单独的文件里，别的镜像的 Swift 类以 category 绑定的符号（`_$s…CN`）出现，两个方向一样。
 - **越过镜像的父类链按父类共用。** 只有父类不在本镜像的类才需要，每个这样的父类读一次链，几十个同父类的子类共用一份。
 
 ## 索引只留记录，成员打印时才解析
