@@ -170,8 +170,8 @@ let package = Package(
                 // a read lands in is opened once. 1.2.0 adds `resolveSelfBind(fileOffset:)`,
                 // which `resolveRebase` needs for a pointer slot bound to the
                 // image's own export. 2.0.0 only adds the MachOReading and
-                // MachOResolving modules, which this package does not use, so
-                // it built against either major version. 2.0.0 also adds
+                // MachOResolving modules, which this package did not use then,
+                // so it built against either major version. 2.0.0 also adds
                 // `MachOCodeReferences`, the cross-reference core that
                 // `ObjCCodeReferences` plugs into, so 2.0.0 was the floor from
                 // the release that took that layer in. 3.0.0 takes the
