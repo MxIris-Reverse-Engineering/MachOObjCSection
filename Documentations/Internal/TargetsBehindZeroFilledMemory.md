@@ -1,4 +1,4 @@
-# 排在零填充内存之后的目标
+# 零填充内存，以及排在它之后的目标
 
 > 面向维护者的实现说明。没有对应提案：这是一次明显的 bug 修复。
 >
@@ -14,6 +14,8 @@
 
 链接器平时只在 `__DATA` 后面放 `__LINKEDIT`，碰不到这种布局。Xcode 自带的 GameServices 就有：`__DATA_DIRTY` 排在 `__DATA` 后面。
 
+- **目标自己就在零填充内存里时，读出来是 0。** 文件里没有它的字节，而 `fileOffset(of:)` 照样会答出一个位置，落在后一个段里。读之前先问 `MachOFile.isZeroFilled(atAddress:)`。真实的例子是 Swift 类的字段偏移变量：前面有大小不定的字段（类型来自 resilient 模块，例如 `UUID`）时，编译器写不出偏移，变量留 0，等运行时填；`offset(in:)` 读成 0，不返回 `nil`，因为渲染会丢掉读不到偏移的 ivar。Xcode 27.2 的 IDEFoundation 有 226 个这样的变量，修之前印出来的是 `__LINKEDIT` 里的字节。
+
 dyld cache 里的镜像不受影响：那里所有偏移都从共享区起点算，段之间没有这种差别。进程内读取也不受影响。
 
 ## 为什么以前看不出来
@@ -26,3 +28,5 @@ dyld cache 里的镜像不受影响：那里所有偏移都从共享区起点算
 ## 测试怎么钉住这些
 
 `Tests/ObjCMetadataSourceTests/LateSegmentMethodListTests.swift`：同一份源码编成库与可执行文件，用 `-rename_section` 把方法列表、三种名字字符串、或两者一起挪到零填充内存之后，共 8 种组合，读出的类名、方法名、类型编码与实现地址都要与没挪的一样。
+
+`Tests/ObjCMetadataSourceTests/ZeroFilledIvarOffsetTests.swift`：一个 Swift 类，`UUID` 字段与它后面那个字段的偏移变量都在零填充内存里，读出 0；前面那个字段照常读出 8。

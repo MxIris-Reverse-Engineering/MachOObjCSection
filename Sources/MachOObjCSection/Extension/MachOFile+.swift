@@ -66,6 +66,22 @@ extension MachOFile {
         fileBytesAndOffset(forOffset: resolved.offset)
     }
 
+    /// Whether `address` lies in memory the file keeps no bytes of (`__bss`),
+    /// which holds zeros when the image is loaded. `fileOffset(of:)` answers for
+    /// such an address too, with a place in whatever segment comes next.
+    ///
+    /// Never so in a dyld cache, whose files hold those zeros.
+    func isZeroFilled(atAddress address: UInt64) -> Bool {
+        guard !isLoadedFromDyldCache else { return false }
+        let address = stripPointerTags(of: address)
+        return segments.contains { segment in
+            let startAddress = UInt64(truncatingIfNeeded: segment.virtualMemoryAddress)
+            guard address >= startAddress else { return false }
+            let distance = address - startAddress
+            return distance < UInt64(truncatingIfNeeded: segment.virtualMemorySize) && distance >= UInt64(truncatingIfNeeded: segment.fileSize)
+        }
+    }
+
     /// Where the list `entry` leads to is; `nil` outside a dyld cache, and
     /// where a damaged entry leads before the cache's start.
     func relativeListLocation(
