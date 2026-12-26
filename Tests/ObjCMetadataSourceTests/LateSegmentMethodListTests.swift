@@ -3,15 +3,36 @@ import Foundation
 import MachOKit
 @testable import MachOObjCSection
 
-/// A relative method list behind zero-filled memory, whose entries name selector
-/// references, type encodings and functions in front of it. A relative field counts
-/// in memory, where the zero-filled part takes addresses it does not take in the
-/// file: added to a file offset it led 256 KB before the target, and the method
-/// printed as `- (Unknown);`.
+/// Objective-C metadata behind zero-filled memory, which takes addresses and no
+/// bytes of the file: past it, how far a target lies from the image's start is no
+/// longer where it lies in the file.
 ///
-/// Two libraries of one source, one linked the usual way; the list has to read the
-/// same in both.
+/// - A relative method list's fields count in memory. Added to a file offset they
+///   led 256 KB before the target, and the method printed as `- (Unknown);`.
+/// - A pointer's rebase answers the distance from the image's start. An executable
+///   starts at 4 GB, behind an unmapped segment covering every such distance, which
+///   answered it back as the file offset, and no class of it could be read.
+///
+/// One source linked in every combination; each has to read like the usual one.
 struct LateSegmentMethodListTests {
+    enum ImageKind: CaseIterable {
+        case library, executable
+    }
+
+    enum LateSections: CaseIterable {
+        case none, methodLists, names, all
+
+        var sectionNames: [String] {
+            let names = ["__objc_methname", "__objc_classname", "__objc_methtype"]
+            return switch self {
+            case .none: []
+            case .methodLists: ["__objc_methlist"]
+            case .names: names
+            case .all: ["__objc_methlist"] + names
+            }
+        }
+    }
+
     private static let source = """
     #import <Foundation/Foundation.h>
     char zeroFilledMemory[0x40000];
@@ -23,17 +44,21 @@ struct LateSegmentMethodListTests {
     - (int)walk:(int)distance { return distance * 3; }
     - (void)rest { zeroFilledMemory[0] = 1; }
     @end
+    int main(void) { return [[Walker new] walk:0]; }
     """
 
-    private static func machOFile(movesMethodLists: Bool) throws -> MachOFile {
+    private static func machOFile(_ kind: ImageKind, late: LateSections) throws -> MachOFile {
         let workingDirectory = try SuppliedClassFixture.makeWorkingDirectory(named: "LateSegmentMethodList")
         let sourceURL = workingDirectory.appendingPathComponent("Walker.m")
-        let libraryURL = workingDirectory.appendingPathComponent("libWalker.dylib")
+        let imageURL = workingDirectory.appendingPathComponent("Walker")
         try source.write(to: sourceURL, atomically: true, encoding: .utf8)
-        try SuppliedClassFixture.run([
-            "clang", "-dynamiclib", "-fobjc-arc", "-framework", "Foundation", "-arch", "arm64", "-mmacosx-version-min=14.0",
-        ] + (movesMethodLists ? ["-Wl,-rename_section,__TEXT,__objc_methlist,__RODATA,__objc_methlist"] : []) + [sourceURL.path, "-o", libraryURL.path])
-        return try MachOFile(url: libraryURL)
+        try SuppliedClassFixture.run(
+            ["clang", "-fobjc-arc", "-framework", "Foundation", "-arch", "arm64", "-mmacosx-version-min=14.0"]
+                + (kind == .library ? ["-dynamiclib"] : [])
+                + late.sectionNames.map { "-Wl,-rename_section,__TEXT,\($0),__RODATA,\($0)" }
+                + [sourceURL.path, "-o", imageURL.path]
+        )
+        return try MachOFile(url: imageURL)
     }
 
     private struct Method: Hashable {
@@ -42,27 +67,29 @@ struct LateSegmentMethodListTests {
         let implementationSymbol: String?
     }
 
-    private static func methods(of machO: MachOFile) throws -> Set<Method> {
-        let walker = try #require(machO.objc.classes64?.first)
-        let list = try #require(walker.classROData(in: machO)?.methodList(in: machO))
-        try #require(list.listKind != .pointer)
-        // The library is linked at zero: the offset of a function is its address.
-        let symbolNames = Dictionary(machO.symbols.map { (UInt64($0.offset), $0.name) }, uniquingKeysWith: { first, _ in first })
-        return Set(list.methods(in: machO).map { Method(name: $0.name, types: $0.types, implementationSymbol: symbolNames[$0.imp]) })
-    }
-
     private static let expected: Set<Method> = [
         Method(name: "walk:", types: "i20@0:8i16", implementationSymbol: "-[Walker walk:]"),
         Method(name: "rest", types: "v16@0:8", implementationSymbol: "-[Walker rest]"),
     ]
 
-    @Test(arguments: [false, true])
-    func aMethodListReadsTheSameWhereverItLies(movesMethodLists: Bool) throws {
-        let machO = try Self.machOFile(movesMethodLists: movesMethodLists)
-        if movesMethodLists {
-            let late = try #require(machO.segments64.first { $0.segmentName == "__RODATA" })
-            #expect(late.virtualMemoryAddress != late.fileOffset, "the segment is not displaced, so this shows nothing")
+    @Test(arguments: ImageKind.allCases, LateSections.allCases)
+    func aClassReadsTheSameWhereverItsMetadataLies(kind: ImageKind, late: LateSections) throws {
+        let machO = try Self.machOFile(kind, late: late)
+        let startAddress = try #require(machO.loadCommands.text64).virtualMemoryAddress
+        if late != .none {
+            let segment = try #require(machO.segments64.first { $0.segmentName == "__RODATA" })
+            #expect(segment.virtualMemoryAddress - startAddress != segment.fileOffset, "the segment is not displaced, so this shows nothing")
         }
-        #expect(try Self.methods(of: machO) == Self.expected)
+
+        let walker = try #require(machO.objc.classes64?.first)
+        let data = try #require(walker.classROData(in: machO))
+        #expect(data.name(in: machO) == "Walker")
+
+        let list = try #require(data.methodList(in: machO))
+        try #require(list.listKind != .pointer)
+        // The code lies in the first segment, where both ways of counting agree.
+        let symbolNames = Dictionary(machO.symbols.map { ($0.offset - startAddress, $0.name) }, uniquingKeysWith: { first, _ in first })
+        let methods = list.methods(in: machO).map { Method(name: $0.name, types: $0.types, implementationSymbol: symbolNames[Int($0.imp)]) }
+        #expect(Set(methods) == Self.expected)
     }
 }
