@@ -104,7 +104,7 @@ struct CacheImageAddressTableTests {
 
     /// An image of a cache by where its header is.
     private static func identity(of image: MachOFile) -> String {
-        "\(image.url.path):\(image.headerStartOffsetInCache)"
+        "\(image.url?.path ?? image.imagePath):\(image.headerStartOffsetInCache)"
     }
 
     /// Boundaries of the segments of about 12 images spread over the cache,
