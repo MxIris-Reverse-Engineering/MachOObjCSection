@@ -245,6 +245,8 @@ let package = Package(
                 // Chained-fixup and dyld cache lookups go through its cached
                 // views; MachOKit's own methods walk the fixup chains on every call.
                 .product(name: "MachOKitExtensions", package: "MachOKitExtensions"),
+                // Steps a relative field from one segment into another.
+                .product(name: "MachOReading", package: "MachOKitExtensions"),
                 .product(name: "MachOSymbols", package: "MachOKitExtensions"),
                 .product(name: "ObjCDump", package: "swift-objc-dump"),
             ]

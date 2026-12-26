@@ -8,6 +8,7 @@
 
 import Foundation
 @_spi(Support) import MachOKit
+import MachOReading
 
 // https://github.com/apple-oss-distributions/objc4/blob/01edf1705fbc3ff78a423cd21e03dfc21eb4d780/runtime/objc-runtime-new.h#L707
 
@@ -354,29 +355,31 @@ extension ObjCMethodList {
         // decoded through its rebase; taken raw, the fixup's distance to the
         // next one stays in the value, and in a 32-bit image the tag mask does
         // not clear it, so no name resolved.
-        let selectorReferenceFileOffset = resolvedOffset(
-            base: fileOffset,
-            relative: relativeIndirect.name.offset
-        ) ?? 0
         let selectorReferenceOffset = resolvedOffset(
+            in: machO,
             base: entryOffset,
             relative: relativeIndirect.name.offset
         ) ?? 0
+        // Where the slot lies in the file the entries are read from: as far from
+        // the entry as in the image's own offsets.
+        let selectorReferenceFileOffset = fileOffset &+ (selectorReferenceOffset &- entryOffset)
         let selectorReference: UInt64 = if machO.is64Bit {
             (fileBytes.read(offset: selectorReferenceFileOffset) as UInt64?) ?? 0
         } else {
             numericCast((fileBytes.read(offset: selectorReferenceFileOffset) as UInt32?) ?? 0)
         }
         let types = resolvedOffset(
-            base: fileOffset,
+            in: machO,
+            base: entryOffset,
             relative: relativeIndirect.types.offset,
             adjustment: 4
-        ) ?? 0
+        ).map { fileOffset &+ ($0 &- entryOffset) } ?? 0
 
         let imp: UInt64 = if relativeIndirect.imp.isNull {
             0
         } else {
             resolvedOffset(
+                in: machO,
                 base: entryOffset,
                 relative: relativeIndirect.imp.offset,
                 adjustment: 8
@@ -416,6 +419,7 @@ extension ObjCMethodList {
     ) -> ObjCMethod {
         let nameOffset = nameBaseOffset.flatMap {
             resolvedOffset(
+                in: machO,
                 base: $0,
                 relative: relativeDirect.name.offset
             )
@@ -425,12 +429,14 @@ extension ObjCMethodList {
         if typesFromNameBase {
             typesOffset = nameBaseOffset.flatMap {
                 resolvedOffset(
+                    in: machO,
                     base: $0,
                     relative: relativeDirect.types.offset
                 )
             }
         } else {
             typesOffset = resolvedOffset(
+                in: machO,
                 base: entryOffset,
                 relative: relativeDirect.types.offset,
                 adjustment: 4
@@ -441,6 +447,7 @@ extension ObjCMethodList {
             0
         } else {
             resolvedOffset(
+                in: machO,
                 base: entryOffset,
                 relative: relativeDirect.imp.offset,
                 adjustment: 8
@@ -465,17 +472,23 @@ extension ObjCMethodList {
         offset + MemoryLayout<Header>.size + entrySize * index
     }
 
+    /// Where a relative field `adjustment` bytes past `base` leads.
+    ///
+    /// The number counts in memory. In a standalone file whose list lies behind
+    /// zero-filled memory, which takes addresses and no bytes of the file, the
+    /// distance in the file is another; only the reader knows it.
     private func resolvedOffset<Offset: BinaryInteger>(
+        in machO: MachOFile,
         base: UInt64,
         relative: Offset,
         adjustment: UInt64 = 0
     ) -> UInt64? {
-        guard let base = Int64(exactly: base),
-              let relative = Int64(exactly: relative),
-              let adjustment = Int64(exactly: adjustment) else {
+        guard let base = Int(exactly: base),
+              let relative = Int(exactly: relative),
+              let adjustment = Int(exactly: adjustment) else {
             return nil
         }
-        let resolved = base + relative + adjustment
+        let resolved = MachOContext(machO).advanceAddress(base + adjustment, by: relative)
         guard resolved >= 0 else {
             return nil
         }
