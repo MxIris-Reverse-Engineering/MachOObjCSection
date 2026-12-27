@@ -14,7 +14,7 @@
 
 链接器平时只在 `__DATA` 后面放 `__LINKEDIT`，碰不到这种布局。Xcode 自带的 GameServices 就有：`__DATA_DIRTY` 排在 `__DATA` 后面。
 
-- **目标自己就在零填充内存里时，读出来是 0。** 文件里没有它的字节，而 `fileOffset(of:)` 照样会答出一个位置，落在后一个段里。读之前先问 `MachOFile.isZeroFilled(atAddress:)`。真实的例子是 Swift 类的字段偏移变量：前面有大小不定的字段（类型来自 resilient 模块，例如 `UUID`）时，编译器写不出偏移，变量留 0，等运行时填；`offset(in:)` 读成 0，不返回 `nil`，因为渲染会丢掉读不到偏移的 ivar。Xcode 27.2 的 IDEFoundation 有 226 个这样的变量，修之前印出来的是 `__LINKEDIT` 里的字节。
+- **目标自己就在零填充内存里时，读出来是 0。** 文件里没有它的字节，而 `fileOffset(of:)` 照样会答出一个位置，落在后一个段里。读之前先问 `MachOFile.isZeroFilled(atAddress:)`。真实的例子是 Swift 类的字段偏移变量：前面有大小不定的字段（类型来自 resilient 模块，例如 `UUID`）时，编译器写不出偏移，变量留 0，等运行时填；`offset(in:)` 读成 0，不返回 `nil`，因为 `info(in:)` 会丢掉读不到偏移的 ivar。渲染时除 `isa` 外偏移为 0 的一律写 `offset: unknown`：`isa` 之外没有哪个 ivar 真的在 0，macOS 27.2 的 AppKit、Foundation、SwiftUI、SwiftUICore 里这样的 677 个全在有父类的类里。Xcode 27.2 的 IDEFoundation 有 226 个这样的变量，修之前印出来的是 `__LINKEDIT` 里的字节。
 
 dyld cache 里的镜像不受影响：那里所有偏移都从共享区起点算，段之间没有这种差别。进程内读取也不受影响。
 

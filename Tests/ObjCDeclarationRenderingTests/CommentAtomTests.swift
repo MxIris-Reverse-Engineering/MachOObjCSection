@@ -60,6 +60,25 @@ struct CommentAtomTests {
         #expect(Self.commentAtoms(of: rendering) == [Self.comment(expectedComment)])
     }
 
+    /// Zero is where `isa` lies. For any other ivar it is what the offset's
+    /// variable holds until the runtime lays the class out: a Swift field behind
+    /// one whose size another module may change.
+    @Test("An offset of zero is unknown, except for isa", arguments: [false, true])
+    func ivarOffsetOfZero(isWordedByHost: Bool) throws {
+        let context = ObjCRenderingContext(machO: try Self.foundationImage(), options: Self.everyComment)
+        if isWordedByHost {
+            context.ivarOffsetCommentBuilder = { "offset: \($0)" }
+        }
+
+        let field = ObjCIvarInfo(name: "identifier", typeEncoding: "d", offset: 0).semanticString(using: context)
+        #expect(field.string == "double identifier; // offset: unknown")
+        #expect(Self.commentAtoms(of: field) == [Self.comment("// offset: unknown")])
+
+        let isa = ObjCIvarInfo(name: "isa", typeEncoding: "#", offset: 0).semanticString(using: context)
+        #expect(isa.string == "Class isa; // offset: 0")
+        #expect(Self.commentAtoms(of: isa) == [Self.comment("// offset: 0")])
+    }
+
     @Test("A property's synthesis and accessor address comments are one atom each, on one line")
     func propertySynthesisAndAccessorComments() throws {
         let machO = try Self.foundationImage()
