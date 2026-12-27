@@ -170,8 +170,8 @@ let package = Package(
                 // a read lands in is opened once. 1.2.0 adds `resolveSelfBind(fileOffset:)`,
                 // which `resolveRebase` needs for a pointer slot bound to the
                 // image's own export. 2.0.0 only adds the MachOReading and
-                // MachOResolving modules, which this package does not use, so
-                // it built against either major version. 2.0.0 also adds
+                // MachOResolving modules, which this package did not use then,
+                // so it built against either major version. 2.0.0 also adds
                 // `MachOCodeReferences`, the cross-reference core that
                 // `ObjCCodeReferences` plugs into, so 2.0.0 was the floor from
                 // the release that took that layer in. 3.0.0 takes the
@@ -245,6 +245,8 @@ let package = Package(
                 // Chained-fixup and dyld cache lookups go through its cached
                 // views; MachOKit's own methods walk the fixup chains on every call.
                 .product(name: "MachOKitExtensions", package: "MachOKitExtensions"),
+                // Steps a relative field from one segment into another.
+                .product(name: "MachOReading", package: "MachOKitExtensions"),
                 .product(name: "MachOSymbols", package: "MachOKitExtensions"),
                 .product(name: "ObjCDump", package: "swift-objc-dump"),
             ]

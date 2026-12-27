@@ -30,7 +30,8 @@ public final class ObjCRenderingContext<MachO: ObjCMetadataSource> {
     public var cTypeReplacements: [ObjCPrimitiveTypePattern: String]
 
     /// Builds the ivar-offset comment body from a byte offset. When `nil`,
-    /// rendering falls back to `offset: <decimal>`.
+    /// rendering falls back to `offset: <decimal>`. Not called for an offset
+    /// that is unknown (see `ivarNamesWithUnknownOffset`).
     public var ivarOffsetCommentBuilder: (@Sendable (Int) -> String)?
 
     /// Instance-method IMP addresses, keyed by selector.
@@ -51,7 +52,8 @@ public final class ObjCRenderingContext<MachO: ObjCMetadataSource> {
     /// The ivars of the type being rendered whose offset the image does not
     /// record — those of a generic Swift class's template. Their offset
     /// comment reads `offset: unknown` rather than going through
-    /// `ivarOffsetCommentBuilder`.
+    /// `ivarOffsetCommentBuilder`. So does that of an ivar other than `isa`
+    /// whose offset is 0, listed here or not: only the runtime knows it.
     public var ivarNamesWithUnknownOffset: Set<String>
 
     /// Set to mark every comment the rendering adds with what it is and what
@@ -341,7 +343,7 @@ extension ObjCIvarInfo {
 
         context.optionalContent(.addIvarOffsetComments) {
             Space()
-            if context.ivarNamesWithUnknownOffset.contains(name) {
+            if isOffsetUnknown(in: context) {
                 context.comment(.unknownIvarOffset)
             } else if let ivarOffsetCommentBuilder = context.ivarOffsetCommentBuilder {
                 context.comment(.ivarOffset(wordedByHost: ivarOffsetCommentBuilder(offset)))
@@ -349,6 +351,16 @@ extension ObjCIvarInfo {
                 context.comment(.ivarOffset(offset))
             }
         }
+    }
+}
+
+extension ObjCIvarInfo {
+    /// Whether the image does not say where the ivar lies: the host says so, or
+    /// the offset is 0, which is where `isa` lies and no other ivar. A Swift field
+    /// behind one whose size another module may change reads so until the runtime
+    /// lays its class out.
+    fileprivate func isOffsetUnknown<MachO: ObjCMetadataSource>(in context: ObjCRenderingContext<MachO>) -> Bool {
+        context.ivarNamesWithUnknownOffset.contains(name) || (offset == 0 && name != "isa")
     }
 }
 
