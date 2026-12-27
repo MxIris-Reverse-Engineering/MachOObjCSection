@@ -28,7 +28,7 @@ extension MachOFile {
         forAddress address: UInt64
     ) -> (MappedFileBytes, UInt64)? {
         if !isLoadedFromDyldCache,
-           let fileOffset = fileOffset(of: address) {
+           let fileOffset = representableFileOffset(of: address) {
             return (MappedFileBytes(of: self), fileOffset + numericCast(headerStartOffset))
         }
 
@@ -40,6 +40,18 @@ extension MachOFile {
         }
 
         return nil
+    }
+
+    /// `fileOffset(of:)`, or `nil` where a damaged segment leads past the
+    /// largest `Int`, which offsets are converted to all over: no file reaches
+    /// that far. An offset past the end of this file is still answered; reading
+    /// there is what comes up empty.
+    func representableFileOffset(of address: UInt64) -> UInt64? {
+        guard let offset = fileOffset(of: address),
+              offset <= UInt64(Int.max - headerStartOffset) else {
+            return nil
+        }
+        return offset
     }
 
     func fileBytesAndOffset(
@@ -75,10 +87,10 @@ extension MachOFile {
         guard !isLoadedFromDyldCache else { return false }
         let address = stripPointerTags(of: address)
         return segments.contains { segment in
-            let startAddress = UInt64(truncatingIfNeeded: segment.virtualMemoryAddress)
+            let startAddress = segment.unsignedVirtualMemoryAddress
             guard address >= startAddress else { return false }
             let distance = address - startAddress
-            return distance < UInt64(truncatingIfNeeded: segment.virtualMemorySize) && distance >= UInt64(truncatingIfNeeded: segment.fileSize)
+            return distance < segment.unsignedVirtualMemorySize && distance >= segment.unsignedFileSize
         }
     }
 
@@ -171,7 +183,7 @@ extension MachOFile {
         if let targetDistance = cached.resolveOptionalRebase(at: offset) ?? resolveSelfBind(fileOffset: Int(offset)) {
             // A fileset's fixups count from the outer file's start.
             let address = targetDistance &+ ((fileset ?? self).preferredLoadAddress ?? 0)
-            guard let resolvedFileOffset = fileOffset(of: address) else {
+            guard let resolvedFileOffset = representableFileOffset(of: address) else {
                 return nil
             }
             return .init(
@@ -189,7 +201,7 @@ extension MachOFile {
         }
 
         guard unresolvedValue.value != 0,
-              let fallbackFileOffset = fileOffset(of: unresolvedValue.value) else {
+              let fallbackFileOffset = representableFileOffset(of: unresolvedValue.value) else {
             return nil
         }
         return .init(

@@ -123,14 +123,15 @@ extension MachOFile: ObjCMetadataSource {
     /// segment that maps it to a file offset, as a resolved pointer does.
     public func objcOffsets(ofExportedSymbolOffsets exportedSymbolOffsets: [Int]) -> [Int?] {
         let loadCommands = loadCommands
-        guard let headerAddress = loadCommands.text64?.virtualMemoryAddress ?? loadCommands.text?.virtualMemoryAddress,
-              headerAddress >= 0
+        guard let headerAddress = loadCommands.text64?.unsignedVirtualMemoryAddress
+                ?? loadCommands.text?.unsignedVirtualMemoryAddress
         else {
             return exportedSymbolOffsets.map { _ in nil }
         }
         func address(ofExportedSymbolOffset exportedSymbolOffset: Int) -> UInt64? {
             guard exportedSymbolOffset >= 0 else { return nil }
-            return UInt64(headerAddress) + UInt64(exportedSymbolOffset)
+            let (address, overflow) = headerAddress.addingReportingOverflow(UInt64(exportedSymbolOffset))
+            return overflow ? nil : address
         }
         if let cache {
             let sharedRegionStart = cache.mainCacheHeader.sharedRegionStart
