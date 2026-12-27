@@ -137,6 +137,13 @@ swift-semantic-string 的 `VisibilityRegion`（整个被导出过滤排除的类
   [提案 0008](Evolutions/0008-objc-export-status.md)、
   [提案 0018](Evolutions/0018-objc-exported-declarations-only.md)
 
+### ObjCRelationshipTable（关系表）
+
+一个镜像的 ObjC 元数据说明的类型关系：谁继承谁、谁采纳哪个协议、哪个协议细化哪个协议，正反两个方向都能按 runtime 名查。创建 `ObjCInterfaceIndexer` 时传 `recordsRelationships: true` 才建，只存名字，不引用索引器与镜像。跨镜像、跨 ObjC 与 Swift 的查询由 MachOSwiftSection 的 `TypeRelationships` 把各镜像的表合成一张图来回答。
+
+- **主要出现在**：`Sources/ObjCIndexing/ObjCRelationshipTable.swift`、`ObjCInterfaceIndexer.swift`
+- **延伸阅读**：[实现说明「关系表：点名要才建」](Internal/ObjCRenderingAndIndexingImplementation.md#关系表点名要才建)、[使用指南](Guides/ObjCSectionCommandLine.md#库调用方查子类与采纳者)
+
 ### protocol copy（协议副本）
 
 类或 category 的属性表里，照抄所采纳协议某个属性声明的那条记录：identity 与 payload 都和协议的声明相同（协议成员

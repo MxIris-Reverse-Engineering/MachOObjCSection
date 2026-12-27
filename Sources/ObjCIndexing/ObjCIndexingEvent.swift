@@ -8,14 +8,15 @@ import Foundation
 /// both had to wire up two things and keep them in step; merging them means a
 /// single handler sees the whole story in order.
 ///
-/// ## The relationship cases are the only channel for relationship data
+/// ## The relationship cases and the relationship table
 ///
-/// The indexer parses; it does not remember how classes relate to each other.
-/// The three relationship cases below are the only way inheritance and
-/// protocol adoption leave this library — an indexer constructed without an
-/// `eventHandler` keeps no record of them whatsoever. Callers that need the
-/// relationships accumulate them from this stream into whatever shape suits
-/// them. See ``ObjCInterfaceIndexer/init(machO:imagePath:suppliedClasses:eventHandler:)``.
+/// The three relationship cases below report inheritance and protocol adoption
+/// as the walk finds them; the indexer keeps none of these events. A caller
+/// that wants to ask who subclasses or adopts what afterwards creates the
+/// indexer with `recordsRelationships: true` and reads
+/// ``ObjCInterfaceIndexer/relationshipTable``, which answers what accumulating
+/// this stream would. A caller that needs another shape accumulates the events
+/// itself. See ``ObjCInterfaceIndexer/init(machO:imagePath:suppliedClasses:recordsRelationships:eventHandler:)``.
 ///
 /// ## Emission order is guaranteed; the execution context is not
 ///

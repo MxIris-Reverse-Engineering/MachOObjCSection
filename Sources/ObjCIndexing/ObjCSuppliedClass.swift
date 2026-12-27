@@ -6,7 +6,7 @@
 /// them. What the image does keep of each — its `class_ro_t` — is only found
 /// through its Swift type descriptor and metadata, which this library does not
 /// read. A host that does passes the classes in through
-/// ``ObjCInterfaceIndexer/init(machO:imagePath:suppliedClasses:eventHandler:)``.
+/// ``ObjCInterfaceIndexer/init(machO:imagePath:suppliedClasses:recordsRelationships:eventHandler:)``.
 public struct ObjCSuppliedClass: Sendable, Hashable {
     /// Why the image keeps no class object for the class.
     public enum Kind: Sendable, Hashable {
