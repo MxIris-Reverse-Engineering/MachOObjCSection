@@ -4,6 +4,7 @@ import MachOKit
 import ObjCDump
 @testable import MachOObjCSection
 @testable import ObjCIndexing
+import ObjCMetadataSource
 
 /// A damaged binary reads as less than an intact one — an empty list, a
 /// missing name, a shorter superclass chain — and never stops the process or
@@ -105,6 +106,47 @@ struct MalformedInputTests {
         MalformedFixture.write(UInt64.max, at: methodList.offset, in: &bytes)
         let address = try MalformedFixture.address(ofFileOffset: methodList.offset, in: machO)
         MalformedFixture.write(address, at: readOnlyData.offset + ListSlot.protocols, in: &bytes)
+    }
+
+    /// One 64-bit field of a segment command or section header overwritten.
+    /// Both keep a fixed 16-byte name; `distance` counts from it.
+    static func headerField(
+        of name: String,
+        at distance: Int,
+        value: UInt64
+    ) -> (inout Data, MachOFile) throws -> Void {
+        { bytes, _ in
+            let nameOffset = try MalformedFixture.loadCommandNameOffset(name, in: bytes)
+            MalformedFixture.write(value, at: nameOffset + distance, in: &bytes)
+        }
+    }
+
+    /// Where a field lies after the name of the header it is in.
+    enum HeaderField {
+        // section_64: sectname[16], segname[16], then addr and size.
+        static let sectionAddress = 32
+        static let sectionSize = 40
+        // segment_command_64: segname[16], then vmaddr, vmsize and fileoff.
+        static let segmentAddress = 16
+        static let segmentSize = 24
+        static let segmentFileOffset = 32
+    }
+
+    /// A segment offset no file has: past the largest `Int`.
+    static let impossibleFileOffset: UInt64 = 0xF2F4_5401_FB20_2CA1
+
+    /// `MalformedChild`'s read-only data lying in `__LINKEDIT`, whose file
+    /// offset is past the largest `Int`.
+    static func readOnlyDataPastIntMax(_ bytes: inout Data, _ machO: MachOFile) throws {
+        let child = try MalformedFixture.objCClass(named: "MalformedChild", in: machO)
+        let linkEdit = try #require(machO.segments64.first { $0.segmentName == "__LINKEDIT" })
+        // class_t: isa, superclass, cache, vtable, then data.
+        MalformedFixture.write(UInt64(linkEdit.virtualMemoryAddress), at: child.offset + 32, in: &bytes)
+        try headerField(
+            of: "__LINKEDIT",
+            at: HeaderField.segmentFileOffset,
+            value: impossibleFileOffset
+        )(&bytes, machO)
     }
 
     // MARK: - Premises
@@ -248,6 +290,95 @@ struct MalformedInputTests {
             let child = try MalformedFixture.objCClass(named: "MalformedChild", in: machO)
             let protocolList = try #require(child.classROData(in: machO)?.protocolList(in: machO))
             guard (protocolList.protocols(in: machO) ?? []).isEmpty else { exit(2) }
+        }
+    }
+
+    // Section and segment headers count addresses, sizes and offsets in
+    // unsigned 64-bit fields: a damaged one can exceed every `Int`.
+
+    /// In a file of its own a section is found by its offset, so its address
+    /// takes nothing away.
+    @Test("A class list whose section address exceeds every Int still reads")
+    func classListAtAnAddressAboveIntMaxStillReads() async {
+        await #expect(processExitsWith: .success) {
+            let machO = try MalformedFixture.machOFile(
+                damagedBy: MalformedInputTests.headerField(
+                    of: "__objc_classlist",
+                    at: MalformedInputTests.HeaderField.sectionAddress,
+                    value: 0xFFFF_FFFF_FFFF_FFF0
+                )
+            )
+            let names = (machO.objc.classes64 ?? []).compactMap { $0.classROData(in: machO)?.name(in: machO) }
+            guard names.sorted() == ["MalformedBase", "MalformedChild"] else { exit(2) }
+        }
+    }
+
+    @Test("A class list whose section size exceeds every Int reads as nothing")
+    func classListLargerThanIntMaxReadsAsNothing() async {
+        await #expect(processExitsWith: .success) {
+            let machO = try MalformedFixture.machOFile(
+                damagedBy: MalformedInputTests.headerField(
+                    of: "__objc_classlist",
+                    at: MalformedInputTests.HeaderField.sectionSize,
+                    value: .max
+                )
+            )
+            guard machO.objc.classes64 == nil else { exit(2) }
+        }
+    }
+
+    @Test("A method list section whose size exceeds every Int reads as no method lists")
+    func methodListSectionLargerThanIntMaxReadsAsNothing() async {
+        await #expect(processExitsWith: .success) {
+            let machO = try MalformedFixture.machOFile(
+                damagedBy: MalformedInputTests.headerField(
+                    of: "__objc_methlist",
+                    at: MalformedInputTests.HeaderField.sectionSize,
+                    value: .max
+                )
+            )
+            guard machO.objc.methods == nil else { exit(2) }
+        }
+    }
+
+    @Test("A class whose read-only data is past every Int has none")
+    func readOnlyDataPastIntMaxReadsAsNone() async {
+        await #expect(processExitsWith: .success) {
+            let machO = try MalformedFixture.machOFile(damagedBy: MalformedInputTests.readOnlyDataPastIntMax)
+            let classes = try #require(machO.objc.classes64)
+            let names = classes.map { $0.classROData(in: machO)?.name(in: machO) }
+            guard names.contains(nil), names.contains("MalformedBase") else { exit(2) }
+        }
+    }
+
+    @Test("Zero-filled memory is told apart beside a segment larger than every Int")
+    func zeroFilledMemoryBesideAnOversizedSegment() async {
+        await #expect(processExitsWith: .success) {
+            let machO = try MalformedFixture.machOFile(
+                damagedBy: MalformedInputTests.headerField(
+                    of: "__LINKEDIT",
+                    at: MalformedInputTests.HeaderField.segmentSize,
+                    value: .max
+                )
+            )
+            let linkEdit = try #require(machO.segments64.first { $0.segmentName == "__LINKEDIT" })
+            let address = linkEdit.layout.vmaddr
+            guard !machO.isZeroFilled(atAddress: address) else { exit(2) }
+            guard machO.isZeroFilled(atAddress: address + linkEdit.layout.filesize) else { exit(3) }
+        }
+    }
+
+    @Test("Exported symbols of an image above every Int still lead into the file")
+    func exportedSymbolsOfAnImageAboveIntMax() async {
+        await #expect(processExitsWith: .success) {
+            let machO = try MalformedFixture.machOFile(
+                damagedBy: MalformedInputTests.headerField(
+                    of: "__TEXT",
+                    at: MalformedInputTests.HeaderField.segmentAddress,
+                    value: 0xFFFF_FF80_0020_0000
+                )
+            )
+            guard machO.objcOffsets(ofExportedSymbolOffsets: [0x100]) == [0x100] else { exit(2) }
         }
     }
 }
