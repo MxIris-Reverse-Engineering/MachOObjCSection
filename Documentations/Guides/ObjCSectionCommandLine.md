@@ -227,13 +227,14 @@ macOS 15 及更早的 cache 在旧版本上也是正常的，所以「以前能�
 ### 四、纯 Swift 类的 ivar 记录两种模式对不上
 
 编译器为纯 Swift 类（名字形如 `_TtC8ModuleName9TypeName`）生成的 ObjC 兼容记录里，
-`ivar_t.offset` 字段两种模式读出来不一样：镜像模式读到 0，文件模式解析 rebase 后读到别的值；
+`ivar_t.offset` 指向的变量可能是空的，等运行时才填。两种模式都读到 0，偏移注释写 `offset: unknown`；
+0.10.107 及之前，文件模式会读到不相干的字节，印出一个假偏移。
 个别 ivar 在镜像模式下会因为读不到偏移而被整条丢掉，两边的 ivar 条数因此也可能不同。
 
 这来自底层 `ObjCIvarProtocol` 的两版实现，不是本层引入的。带 `@objc(ExplicitName)` 的 Swift 类
 走的是普通 ObjC ivar 记录，不受影响。
 
-分析纯 Swift 类时不要把 ivar 偏移当准数用。
+自己读 `offset` 的调用方，不要把 0 当准数用。
 
 ### 五、baseline 快照跨工具版本不通用 —— formatVersion 契约
 
@@ -359,6 +360,8 @@ func makeIndexer() -> ObjCInterfaceIndexer<MachOImage>
 - **偏移未知的 ivar 的 `offset` 是 0，不是真实偏移。** 泛型类模板的 ivar 偏移由运行时按特化填，
   这些 ivar 列在 `ObjCSuppliedClassRecord.ivarNamesWithUnknownOffset` 里；渲染时偏移注释写 `offset: unknown`，
   不经过 `ivarOffsetCommentBuilder`。自己读 `ObjCClassInfo.ivars` 的调用方要先查这个集合。
+  不是补充类的也一样：除 `isa` 外，`offset` 为 0 就是未知，渲染同样写 `offset: unknown`。Swift 类里，
+  前面有大小不定的字段（例如 `UUID`）时，编译器写不出后面字段的偏移，要等运行时填。
 - **超类在别的模块里的类，category 要靠 `classStubOffset` 归位。** 超类在开了 library
   evolution 的别的模块里时，Swift 把类的 `@objc` 扩展编成 category，`cls` 指向 class stub
   （`__objc_stublist` 条目里存的地址，即 stub 的 isa 字，`CMs` 符号所在处）。给了这个偏移，
