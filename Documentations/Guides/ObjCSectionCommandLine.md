@@ -340,7 +340,7 @@ func makeIndexer() -> ObjCInterfaceIndexer<MachOImage>
 
 - **一张表只说自己镜像的事。** `directSubclasses(ofClassNamed:)` 的参数可以是任何镜像的类，答案只有本镜像声明的子类。跨镜像要自己逐张问；还要并上 Swift 元数据的，用 MachOSwiftSection 的 `TypeRelationships`。
 - **分类加上的采纳，`imagePath` 是分类所在的镜像。** 被扩展的类可以在别的镜像里，所以 `adopters(ofProtocolNamed:)` 给出的类不一定在 `classNames` 里。
-- **`adoptedProtocolNames(ofClassNamed:)` 不含分类加上的协议**，`adopters(ofProtocolNamed:)` 两种都有。
+- **`adoptedProtocolNames(ofClassNamed:)` 不含分类加上的协议**，`adopters(ofProtocolNamed:)` 两种都有。只要本镜像的分类加上的，用 `categoryAdoptedProtocolNames(ofClassNamed:)`，参数可以是任何镜像的类，`categoryAdopterNames` 列出有哪些类；单独的文件里，别的镜像的 Swift 类以分类绑定的符号（`_$s…CN`）出现，不是 runtime 名。同一镜像里的分类多半已被链接器并进类，要到 `adoptedProtocolNames(ofClassNamed:)` 里找。
 - **协议表列的是镜像带着的协议。** 编译时见过声明就会带一份，不代表协议是这个镜像定义的。
 - **越过镜像的父类链能走多远看读法。** 已加载的镜像与 dyld cache 里的镜像能读到根类；单独的文件只有紧挨着的那一层。
 

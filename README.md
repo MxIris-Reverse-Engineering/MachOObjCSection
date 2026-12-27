@@ -775,7 +775,7 @@ if let relationships = indexer.relationshipTable {
 }
 ```
 
-The table holds names only, so it can outlive the indexer, and it speaks for its own image: a subclass another image declares is in that image's table. `superclassNamesBeyondImage(ofClassNamed:)` names the superclasses past the image's edge as far as the class objects lead. Joining the tables of several images, and those with what Swift metadata says, is [MachOSwiftSection](https://github.com/MxIris-Reverse-Engineering/MachOSwiftSection)'s `TypeRelationships`.
+The table holds names only, so it can outlive the indexer, and it speaks for its own image: a subclass another image declares is in that image's table. `superclassNamesBeyondImage(ofClassNamed:)` names the superclasses past the image's edge as far as the class objects lead. `adoptedProtocolNames(ofClassNamed:)` is what a class adopts itself; what this image's categories add to a class, whichever image declares it, is `categoryAdoptedProtocolNames(ofClassNamed:)`, and `categoryAdopterNames` lists the classes they add to. Joining the tables of several images, and those with what Swift metadata says, is [MachOSwiftSection](https://github.com/MxIris-Reverse-Engineering/MachOSwiftSection)'s `TypeRelationships`.
 
 For any other shape, fold the relationships yourself: the indexer reports each one as it walks, through the same `eventHandler` that carries progress, whether or not it keeps a table:
 
