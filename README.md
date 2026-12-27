@@ -844,6 +844,8 @@ A supplied class renders under a line naming its kind, whatever the options:
   whose `class_ro_t` cannot be read, is skipped without a diagnostic.
 - **A generic class's template records no ivar offsets.** Those ivars are kept with an
   offset of 0, named in `ivarNamesWithUnknownOffset`, and rendered `// offset: unknown`.
+  Any other ivar with an offset of 0 renders so too, in any class, `isa` excepted: the
+  Swift compiler leaves the offset of a field behind one of unknown size to the runtime.
 - **Give a `.swiftClassWithResilientAncestry` class its `classStubOffset`**, the address its
   `__objc_stublist` entry holds. Swift points the class's `@objc` extensions at the stub, so
   their categories name no class; with the stub supplied they are indexed under the supplied
