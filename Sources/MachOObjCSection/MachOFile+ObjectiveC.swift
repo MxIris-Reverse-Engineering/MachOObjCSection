@@ -58,18 +58,14 @@ extension MachOFile.ObjectiveC {
             return nil
         }
 
-        let offset = if let cache = machO.cache {
-            __objc_methlist.address - numericCast(cache.mainCacheHeader.sharedRegionStart)
-        } else {
-            __objc_methlist.offset
-        }
-
         // A section that claims more bytes than the file holds reads as no
         // method lists.
-        guard let data = MappedFileBytes(of: machO).readDataInFile(
-            offset: numericCast(__objc_methlist.offset + machO.headerStartOffset),
-            length: __objc_methlist.size
-        ) else {
+        guard let offset = machO._startOffset(of: __objc_methlist),
+              let size = Int(exactly: __objc_methlist.unsignedSize),
+              let data = MappedFileBytes(of: machO).readDataInFile(
+                offset: numericCast(__objc_methlist.offset + machO.headerStartOffset),
+                length: size
+              ) else {
             return nil
         }
 
@@ -280,31 +276,23 @@ extension MachOFile.ObjectiveC {
         in machO: MachOFile,
         isCatlist2: Bool = false
     ) -> [Categgory]? {
-        guard let fileSlice = machO._fileSliceForSection(section: section) else {
+        guard let fileSlice = machO._fileSliceForSection(section: section),
+              let data = fileSlice.readDataInFile(offset: 0, length: fileSlice.size),
+              let offset = machO._startOffset(of: section) else {
             return nil
-        }
-        guard let data = fileSlice.readDataInFile(offset: 0, length: section.size) else {
-            return nil
-        }
-
-        let offset: UInt64 = if let cache = machO.cache {
-            numericCast(section.address) - cache.mainCacheHeader.sharedRegionStart
-        } else {
-            numericCast(section.offset)
         }
 
         typealias Pointer = Categgory.Layout.Pointer
         let pointerSize: Int = MemoryLayout<Pointer>.size
         let sequnece: DataSequence<Pointer> = .init(
             data: data,
-            numberOfElements: section.size / pointerSize
+            numberOfElements: data.count / pointerSize
         )
 
         return sequnece.enumerated()
             .map { i, value in
                 UnresolvedValue(
-                    fieldOffset: numericCast(offset)
-                    + pointerSize * i,
+                    fieldOffset: offset + pointerSize * i,
                     value: numericCast(value)
                 )
             }
@@ -331,31 +319,22 @@ extension MachOFile.ObjectiveC {
         in machO: MachOFile
     ) -> [Class]? {
         guard let fileSlice = machO._fileSliceForSection(section: section),
-              let data = fileSlice.readDataInFile(
-                offset: 0,
-                length: section.size
-              ) else {
+              let data = fileSlice.readDataInFile(offset: 0, length: fileSlice.size),
+              let offset = machO._startOffset(of: section) else {
             return nil
-        }
-
-        let offset: UInt64 = if let cache = machO.cache {
-            numericCast(section.address) - cache.mainCacheHeader.sharedRegionStart
-        } else {
-            numericCast(section.offset)
         }
 
         typealias Pointer = Class.Layout.Pointer
         let pointerSize: Int = MemoryLayout<Pointer>.size
         let sequnece: DataSequence<Pointer> = .init(
             data: data,
-            numberOfElements: section.size / pointerSize
+            numberOfElements: data.count / pointerSize
         )
 
         return sequnece.enumerated()
             .map { i, value in
                 UnresolvedValue(
-                    fieldOffset: numericCast(offset)
-                    + pointerSize * i,
+                    fieldOffset: offset + pointerSize * i,
                     value: numericCast(value)
                 )
             }
@@ -380,31 +359,23 @@ extension MachOFile.ObjectiveC {
         from section: any SectionProtocol,
         in machO: MachOFile
     ) -> [Protocol]? {
-        guard let fileSlice = machO._fileSliceForSection(section: section) else {
+        guard let fileSlice = machO._fileSliceForSection(section: section),
+              let data = fileSlice.readDataInFile(offset: 0, length: fileSlice.size),
+              let offset = machO._startOffset(of: section) else {
             return nil
-        }
-        guard let data = fileSlice.readDataInFile(offset: 0, length: section.size) else {
-            return nil
-        }
-
-        let offset: UInt64 = if let cache = machO.cache {
-            numericCast(section.address) - cache.mainCacheHeader.sharedRegionStart
-        } else {
-            numericCast(section.offset)
         }
 
         typealias Pointer = Protocol.Layout.Pointer
         let pointerSize: Int = MemoryLayout<Pointer>.size
         let sequnece: DataSequence<Pointer> = .init(
             data: data,
-            numberOfElements: section.size / pointerSize
+            numberOfElements: data.count / pointerSize
         )
 
         return sequnece.enumerated()
             .map { i, value in
                 UnresolvedValue(
-                    fieldOffset: numericCast(offset)
-                    + pointerSize * i,
+                    fieldOffset: offset + pointerSize * i,
                     value: numericCast(value)
                 )
             }
@@ -424,15 +395,33 @@ extension MachOFile.ObjectiveC {
     }
 }
 
+// `SectionProtocol` and `SegmentCommandProtocol` convert a header's unsigned
+// fields to `Int` and trap where one does not fit, which a damaged header can
+// make any of them do. What is read out of a file goes through their
+// `unsigned…` forms.
 extension MachOFile {
+    /// Where `section` starts, counted as `UnresolvedValue.fieldOffset` is:
+    /// from the shared region's start in a dyld cache, from the image's start
+    /// in a file of its own.
+    fileprivate func _startOffset(of section: any SectionProtocol) -> Int? {
+        guard let cache else { return Int(exactly: section.unsignedOffset) }
+        let (offset, overflow) = section.unsignedAddress
+            .subtractingReportingOverflow(cache.mainCacheHeader.sharedRegionStart)
+        return overflow ? nil : Int(exactly: offset)
+    }
+
     fileprivate func _fileSliceForSection(
         section: any SectionProtocol
     ) -> MappedFileBytes? {
         let text: (any SegmentCommandProtocol)? = loadCommands.text64 ?? loadCommands.text
-        guard let text else { return nil }
+        guard let text, let size = Int(exactly: section.unsignedSize) else { return nil }
 
         let fileBytes = MappedFileBytes(of: self)
-        let maxFileOffsetToCheck = text.fileOffset + section.address - text.virtualMemoryAddress
+        let maxFileOffsetToCheck = Int(
+            truncatingIfNeeded: text.unsignedFileOffset
+                &+ section.unsignedAddress
+                &- text.unsignedVirtualMemoryAddress
+        )
         let isWithinFileRange: Bool = fileBytes.size >= maxFileOffsetToCheck
 
         // 1) text.vmaddr < linkedit.vmaddr
@@ -450,18 +439,18 @@ extension MachOFile {
         // it again took a descriptor per file, and a cache has 80-odd files.
         if isLoadedFromDyldCache && !isWithinFileRange {
             guard let (cache, fileOffset) = cacheAndFileOffset(
-                for: numericCast(section.address)
+                for: section.unsignedAddress
             ) else {
                 return nil
             }
             return MappedFileBytes(of: cache).slice(
                 offset: fileOffset,
-                length: section.size
+                length: size
             )
         } else {
             return fileBytes.slice(
                 offset: numericCast(headerStartOffset + section.offset),
-                length: section.size
+                length: size
             )
         }
     }

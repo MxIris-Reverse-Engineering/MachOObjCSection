@@ -14,6 +14,10 @@
 - **从文件里读出的偏移与条目数，不用会崩的转换变成别的整数类型**（2026-12-24）。`numericCast` 遇到放不下的值就终止进程：
   - list of lists 的一项写的是「离自己多远」，可正可负，加起来指到文件之前就是负数，不能转成 `UInt64`；
   - 64 位协议表的条目数与指针同宽，比 `Int` 大时夹到 `Int.max`（`Int(clamping:)`），`readDataSequence` 随后按「文件里没有这么多」读成空。
+- **节头与段命令里的地址、大小、偏移，一律经 `unsigned…` 读**（2026-12-27）。`SectionProtocol.address` / `size`、`SegmentCommandProtocol.virtualMemoryAddress` / `fileOffset` 这些属性把无符号字段转成 `Int`，放不下就终止进程；MachOKit 另有 `unsignedAddress`、`unsignedSize`、`unsignedFileOffset` 等，原样给出头里写的值：
+  - 要当长度用时写 `Int(exactly:)`，放不下就读成「没有」；
+  - 独立文件里的节靠 `offset` 找，地址坏了不影响读取；只有 dyld cache 里的镜像才按地址换算（`_startOffset(of:)`）；
+  - 地址换成文件偏移走 `representableFileOffset(of:)`，段的文件偏移坏到超过 `Int.max` 时答 `nil`。偏移只是超出这个文件的照样给出，读的时候读空。
 - **读 C 字符串只在映射之内找结尾。** `MappedFileBytes.readString(offset:)` 先判偏移在文件内，再用 `memchr` 在到文件末尾为止的范围里找 NUL；找不到就是 `nil`，不读映射之外的内存。
 - **遍历 `__objc_methlist` 时，一张表的条目大小和它的种类对不上，就结束遍历**，不再 `preconditionFailure()`：下一张表从哪里开始已经无从判断。文件版和进程内版同样处理。
 - **沿超类链走，记下走过的类名**（原来在 `ObjCInterfaceIndexer.infoWithSuperclasses`；2026-12-09 索引改为按需解析后，在 `infoChain(of:in:keepsOwnInfoInSession:)` 与只读名字的 `chainNames(of:ownName:)`）。遇到走过的名字就停；读不出名字的类也停，因为它既渲染不出来，也无从判断是不是已经走过。宿主补充的类那条路（同一文件的 `visitedClassNames`）原本就这样防环。
@@ -33,6 +37,10 @@
 | 类型编码 `@"A>B<C"` | 渲染时区间下界大于上界，SIGTRAP | 打印成 `A>B<C *` |
 | 方法、属性、协议的 list of lists 有一项指到文件之前（2026-12-24） | 负数转成 `UInt64`，SIGTRAP | 这一项略过 |
 | 协议表的条目数改成 `UInt64.max`（2026-12-24） | 转成 `Int`，SIGTRAP | 协议表读成空 |
+| `__objc_classlist` 的地址改成 `0xfffffffffffffff0`（2026-12-27） | 转成 `Int`，SIGTRAP | 类照常读出 |
+| `__objc_classlist` 或 `__objc_methlist` 的大小改成 `UInt64.max`（2026-12-27） | 转成 `Int`，SIGTRAP | 读成没有这个节 |
+| 类数据所在段的文件偏移超过 `Int.max`（2026-12-27） | 转成 `Int`，SIGTRAP | 这个类没有类数据，别的类照常 |
+| `__TEXT` 的地址超过 `Int.max`、或某个段的大小超过 `Int.max`（2026-12-27） | 换算导出符号的偏移、判断零填充内存时转成 `Int`，SIGTRAP | 照常换算 |
 
 前四种和第六种是上游 p-x9 的代码（2024-05 至 2025-07），第五种是本 fork 的索引器（2026-08-10）；2026-12-24 补的两种也是上游的（2024-05 至 2026-07）。这次改动了核心 target 的上游代码，已在 [例外清单](ObjCMetadataSourceGenericization.md#为什么-shim-协议不放进核心-target) 登记。
 
@@ -43,6 +51,8 @@
 - 超类链的防环在 0014（2026-10-27）只加给了宿主补充的类。
 
 2026-12-24 那两种是下游工具读一个被改坏的 App 时碰到的：普通文件（不在 dyld cache 里）的类数据里，表指针的最低位坏成了 1，读取器就把它当 list of lists。这种表只有 cache 里才有，`list(in:for:)` 对普通文件本来就答 `nil`，但它先转换偏移、后看有没有 cache。四种表（方法、属性、64 位与 32 位协议）与公用的 `relativeListLocation(for:)` 写法相同，一并改了；转成 `UInt64` 的值后来又转回 `Int` 用，所以前四处不再转换。
+
+2026-12-27 那几种来自 swift-disassembler 的体检：读一个改坏的 App 时崩在本库。只有零填充内存那处（`isZeroFilled(atAddress:)`，0.10.108）是本 fork 自己写的，其余沿用上游的写法。进程内（`MachOImage`）的同类换算没有改，理由同下面「边界」。
 
 ## 测试怎么钉住这些
 

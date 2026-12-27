@@ -151,7 +151,7 @@ extension ObjCClass32 {
         let offset: Int
         if let cache = machO.cache {
             offset = numericCast(resolved.address - cache.mainCacheHeader.sharedRegionStart)
-        } else if let resolvedAddressFileOffset = machO.fileOffset(of: resolved.address) {
+        } else if let resolvedAddressFileOffset = machO.representableFileOffset(of: resolved.address) {
             offset = numericCast(resolvedAddressFileOffset)
         } else {
             return nil
