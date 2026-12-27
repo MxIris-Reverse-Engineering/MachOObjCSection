@@ -213,7 +213,7 @@ phase 名去掉了 `ObjC` 前缀（`.indexingObjCSubclasses` → `.indexingSubcl
 
 ## 关系表：点名要才建
 
-`ObjCRelationshipTable`（`Sources/ObjCIndexing/ObjCRelationshipTable.swift`）存一个镜像的继承、采纳与协议细化关系，正反两个方向都能查。它出自 MachOSwiftSection 的提案 `type-relationship-queries`：跨镜像、跨 ObjC 与 Swift 的关系查询原来只有 RuntimeViewer 有，下沉到库里只留一份实现，ObjC 的单镜像事实归本库。
+`ObjCRelationshipTable`（`Sources/ObjCIndexing/ObjCRelationshipTable.swift`）存一个镜像的继承、采纳与协议细化关系，正反两个方向都能查。它出自 MachOSwiftSection 的提案 [0126](https://github.com/MxIris-Reverse-Engineering/MachOSwiftSection/blob/next/Documentations/Evolutions/0126-type-relationship-queries.md)：跨镜像、跨 ObjC 与 Swift 的关系查询原来只有 RuntimeViewer 有，下沉到库里只留一份实现，ObjC 的单镜像事实归本库。
 
 [0003](../Evolutions/0003-objc-relationship-tables-return-to-application.md) 当初把反向表移出去，理由有两条，新表都避开了：
 
