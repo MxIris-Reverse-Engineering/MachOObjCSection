@@ -74,7 +74,9 @@ GitHub Release 是 0.8.204。从 0.8.205 起，库的新版本只推一个 tag�
 
 1. 版本号按 [fork numbering](Glossary.md#fork-numberingfork-版本号) 把第三段的后两位加一。
 2. 先推 `next`，再把 `main` 快进到要发布的提交（`git push origin next:main`）。推 `main` 会触发 `ci.yml`（只改了文档时不触发），
-   等它通过再打 tag。
+   等它通过再打 tag。`ci.yml` 跑在维护者的 Mac Studio Ultra 上（自托管 runner，标签 `machoobjcsection-ci`），
+   要在那台的构建队列里排队；fork 来的 PR 用 GitHub 的 `macos-26`。仓库设置里「外部贡献者的运行都要批准」不能放宽：
+   PR 跑的是它自带的工作流文件，能自己指定跑在哪台，批准之前先看它有没有改 `.github`。
 3. 在这个提交上打 annotated tag，说明写成 `<版本> — <一句话概括>`，与之前的 tag 一致，然后推送 tag。
 
 不改 `Sources/objc-section/Version.swift`（停在 0.8.204），不写 `Changelogs/<版本>.md`，不建 GitHub Release。

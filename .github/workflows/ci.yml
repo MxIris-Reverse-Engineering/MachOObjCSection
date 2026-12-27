@@ -26,23 +26,57 @@ permissions:
 jobs:
   build:
     name: Build & Test
-    runs-on: macos-26
+    # A self-hosted runner on the maintainer's Mac Studio Ultra (macOS 27),
+    # registered to this repository alone: GitHub's macos-26 image left this
+    # job unassigned for a whole afternoon on 2026-12-27.
+    #
+    # Pull requests from forks go to GitHub's image. That only routes them, it
+    # protects nothing: a pull request runs the workflow file it brings along
+    # and can name any runner. What keeps a stranger's code off the Mac is the
+    # repository setting that asks for approval before every run of an outside
+    # contributor, so look at what a pull request changes under `.github`
+    # before approving its run.
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'macos-26' || 'machoobjcsection-ci' }}
+    # Mostly waiting: builds on the Mac take turns in its build queue. The
+    # build and the tests have a limit of their own below.
+    timeout-minutes: 720
+    env:
+      # Resolve the packages as a contributor's clone does, without the
+      # credentials and URL rewrites of the Mac's own git configuration.
+      GIT_CONFIG_GLOBAL: /dev/null
+      GIT_TERMINAL_PROMPT: 0
+      # A repository variable that is normally absent, which leaves the job in
+      # the queue. Set to 1 while a release waits for this run, it starts the
+      # build at once; delete it again afterwards.
+      QUEUED_BUILD_ALLOW_LOCAL: ${{ vars.QUEUED_BUILD_ALLOW_LOCAL }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Setup Xcode
+        if: runner.environment == 'github-hosted'
         uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: "26.6"
 
+      - name: Select Xcode on the self-hosted runner
+        # setup-xcode runs `sudo xcode-select`, which waits for a password
+        # there and would switch the Xcode its user works with.
+        if: runner.environment == 'self-hosted'
+        run: |
+          echo "DEVELOPER_DIR=/Applications/Xcode-26.6.0.app/Contents/Developer" >> "$GITHUB_ENV"
+          echo "QUEUE=queued-build gtimeout 45m" >> "$GITHUB_ENV"
+          echo "QUEUED_BUILD_SEATS=5" >> "$GITHUB_ENV"
+          echo "JOBS=--jobs 7" >> "$GITHUB_ENV"
+
       - name: Swift version
         run: swift --version
 
-      - name: Build
-        run: swift build
-
-      - name: Test
+      - name: Build and test
+        # One command, so that the build and the tests wait in the queue once.
         # MachOObjCSectionTests loads a sample binary from a maintainer-local
         # path in setUp() and fails on any other machine.
-        run: swift test --skip MachOObjCSectionTests
+        run: |
+          $QUEUE bash -exc "swift build $JOBS && swift test $JOBS --skip MachOObjCSectionTests"
