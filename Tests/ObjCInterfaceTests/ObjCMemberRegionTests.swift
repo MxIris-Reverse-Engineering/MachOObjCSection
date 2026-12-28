@@ -2,6 +2,7 @@ import Testing
 import Foundation
 import MachOKit
 import ObjCDeclarationRendering
+import ObjCDump
 import ObjCIndexing
 import ObjCInterface
 import ObjCMetadataSource
