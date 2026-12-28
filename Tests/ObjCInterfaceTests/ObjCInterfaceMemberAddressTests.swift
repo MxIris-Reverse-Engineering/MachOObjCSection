@@ -23,10 +23,11 @@ struct ObjCInterfaceMemberAddressTests {
     }
 
     /// AppKit's classes with `OBJC_SECTION_EVERY_APPKIT_CLASS` set, which take
-    /// minutes to render; otherwise every sixteenth, and `NSView`, whose
+    /// minutes to render; otherwise the same sixteenth of them each run, and `NSView`, whose
     /// accessors have names of their own.
     static func classNames(of indexer: ObjCInterfaceIndexer<MachOFile>) -> [String] {
-        let classNames = indexer.classNames
+        // The indexer lists them in an order of its own each run.
+        let classNames = indexer.classNames.sorted()
         guard ProcessInfo.processInfo.environment["OBJC_SECTION_EVERY_APPKIT_CLASS"] == nil else { return classNames }
         return classNames.enumerated().filter { $0.offset.isMultiple(of: 16) || $0.element == "NSView" }.map(\.element)
     }
