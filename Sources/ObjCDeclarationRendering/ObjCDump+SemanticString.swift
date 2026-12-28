@@ -72,6 +72,23 @@ public final class ObjCRenderingContext<MachO: ObjCMetadataSource> {
     /// (`optionalContentMarking`), separated in either order.
     public var marksCommentStructure: Bool
 
+    /// Set to mark each method, property and instance variable of the class,
+    /// protocol or category being rendered — its declaration and the comments
+    /// beside it — with an `AnnotationRegion` of kind
+    /// `AnnotationRegion.Kind.objcMember(_:)`, which carries the member's key:
+    /// `ObjCInterfaceMember.identifier` for a method or a property. A host
+    /// finds the text of a member it holds, or the member at a place in the
+    /// text, without reading declarations back.
+    ///
+    /// The marks are not text and compose with the others, as those of
+    /// ``marksCommentStructure`` do. The fields of a struct or union are not
+    /// members.
+    public var marksMembers: Bool
+
+    /// The declaration ``beginMembers(ofDeclarationNamed:)`` named.
+    var declarationName = ""
+    var memberIdentifierNumbering = ObjCMemberIdentifierNumbering()
+
     /// What the host knows the header says about how Swift imports the
     /// declaration being rendered and its members, printed as the macros
     /// (`NS_SWIFT_NAME(...)`, `NS_REFINED_FOR_SWIFT`): a member's at the end of
@@ -90,6 +107,7 @@ public final class ObjCRenderingContext<MachO: ObjCMetadataSource> {
         optionalContentMarking: ObjCOptionalContentMarking? = nil,
         ivarNamesWithUnknownOffset: Set<String> = [],
         marksCommentStructure: Bool = false,
+        marksMembers: Bool = false,
         swiftImportNotes: ObjCSwiftImportNotes = ObjCSwiftImportNotes()
     ) {
         self.machO = machO
@@ -102,6 +120,7 @@ public final class ObjCRenderingContext<MachO: ObjCMetadataSource> {
         self.optionalContentMarking = optionalContentMarking
         self.ivarNamesWithUnknownOffset = ivarNamesWithUnknownOffset
         self.marksCommentStructure = marksCommentStructure
+        self.marksMembers = marksMembers
         self.swiftImportNotes = swiftImportNotes
     }
 }
@@ -158,6 +177,7 @@ package enum ObjCDeclarationHeader {
 extension ObjCClassInfo {
     @SemanticStringBuilder
     public func semanticString<MachO: ObjCMetadataSource>(using context: ObjCRenderingContext<MachO>) -> SemanticString {
+        context.beginMembers(ofDeclarationNamed: name)
         context.swiftImportDeclarationAttributes()
         ObjCDeclarationHeader.classInterface(name: name, superclassName: superClassName, protocolNames: protocols.map(\.name))
 
@@ -206,6 +226,7 @@ extension ObjCClassInfo {
 extension ObjCProtocolInfo {
     @SemanticStringBuilder
     public func semanticString<MachO: ObjCMetadataSource>(using context: ObjCRenderingContext<MachO>) -> SemanticString {
+        context.beginMembers(ofDeclarationNamed: name)
         context.swiftImportDeclarationAttributes()
         ObjCDeclarationHeader.protocolDeclaration(name: name, protocolNames: protocols.map(\.name))
 
@@ -272,6 +293,7 @@ extension ObjCProtocolInfo {
 extension ObjCCategoryInfo {
     @SemanticStringBuilder
     public func semanticString<MachO: ObjCMetadataSource>(using context: ObjCRenderingContext<MachO>) -> SemanticString {
+        context.beginMembers(ofDeclarationNamed: uniqueName)
         ObjCDeclarationHeader.categoryInterface(className: className, categoryName: name, protocolNames: protocols.map(\.name))
 
         BreakLine()
@@ -443,14 +465,12 @@ extension ObjCPropertyInfo {
 
         context.optionalContent(.addPropertyAccessorAddressComments) {
             let imps = isClassProperty ? context.classMethodIMPs : context.methodIMPs
-            let getterName = customGetter ?? name
-            let setterName = customSetter ?? "set\(name.box.uppercasedFirst()):"
 
             Joined(separator: " ", prefix: " ") {
-                if let getterIMP = imps[getterName] {
+                if let getterIMP = imps[getterSelector] {
                     context.comment(context.machO.impAddressComment(label: "getter IMP", rawValue: getterIMP))
                 }
-                if let setterIMP = imps[setterName] {
+                if let setterIMP = imps[setterSelector] {
                     context.comment(context.machO.impAddressComment(label: "setter IMP", rawValue: setterIMP))
                 }
             }

@@ -145,6 +145,17 @@ struct SuppliedClassIndexingTests {
         let classInfo = try #require(indexer.suppliedClassInfoChain(forName: StubCategoryFixture.suppliedClassName)?.first)
         #expect(classInfo.methods.map(\.name).contains("ownMethod"))
         #expect(!classInfo.methods.map(\.name).contains("extensionMethod"))
+
+        // The member lists name both by the supplied name as well.
+        let classMembers = try #require(indexer.members(ofClassNamed: StubCategoryFixture.suppliedClassName))
+        let ownMethod = try #require(classMembers.first { $0.name == "ownMethod" })
+        #expect(ownMethod.identifier == "-[\(StubCategoryFixture.suppliedClassName) ownMethod]")
+        #expect(ownMethod.implementations.count == 1)
+        #expect(!classMembers.contains { $0.name == "extensionMethod" })
+        let categoryMembers = try #require(indexer.members(ofCategoryNamed: categoryName))
+        let extensionMethod = try #require(categoryMembers.first { $0.name == "extensionMethod" })
+        #expect(extensionMethod.identifier == "-[\(categoryName) extensionMethod]")
+        #expect(extensionMethod.implementations.count == 1)
     }
 
     @Test("In a stripped image only the supplied stub finds the category")
@@ -165,6 +176,7 @@ struct SuppliedClassIndexingTests {
         let categoryInfo = try #require(indexer.categoryInfo(forName: categoryName))
         #expect(categoryInfo.uniqueName == categoryName)
         #expect(categoryInfo.className == StubCategoryFixture.suppliedClassName)
+        #expect(indexer.members(ofCategoryNamed: categoryName)?.contains { $0.identifier == "-[\(categoryName) extensionMethod]" } == true)
     }
 
     @Test("A supplied class without its stub leaves its categories as they were")

@@ -95,13 +95,15 @@ public struct ObjCOptionalContentMarking: Sendable {
 // MARK: - Rendering Helpers
 
 extension ObjCRenderingContext {
-    /// A member the marking may hide, or `content` itself when not marking.
+    /// A member the marking may hide, or `content` itself when not marking;
+    /// in a region of its own when marking members.
     @SemanticStringBuilder
     func member(_ kind: ObjCOptionalContentMarking.MemberKind, named name: String, @SemanticStringBuilder content: () -> SemanticString) -> SemanticString {
+        let declaration = memberRegion(kind, named: name, content: content())
         if let optionalContentMarking {
-            VisibilityRegion(optionalContentMarking.condition(for: kind, named: name), content: content())
+            VisibilityRegion(optionalContentMarking.condition(for: kind, named: name), content: declaration)
         } else {
-            content()
+            declaration
         }
     }
 

@@ -221,6 +221,9 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
     private var protocolRecords: [String: ObjCProtocolRecord] = [:]
 
     @Mutex
+    private var swiftDefinedProtocolNames: Set<String> = []
+
+    @Mutex
     private var categoryRecords: [String: ObjCCategoryRecord] = [:]
 
     @Mutex
@@ -353,6 +356,7 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
         var classRecordByName: [String: ObjCClassRecord] = [:]
         var suppliedClassRecordByName: [String: ObjCSuppliedClassRecord] = [:]
         var protocolRecordByName: [String: ObjCProtocolRecord] = [:]
+        var swiftDefinedProtocolNameCollector = SwiftDefinedProtocolNameCollector()
         var categoryRecordByName: [String: ObjCCategoryRecord] = [:]
         var fieldNameIndex = ObjCFieldNameIndex()
         var relationshipTableBuilder = recordsRelationships ? ObjCRelationshipTable.Builder(imagePath: imagePath) : nil
@@ -609,6 +613,7 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
 
         for objcProtocol in objcProtocols {
             guard let objcProtocolInfo = machO.objcProtocolInfo(of: objcProtocol) else { continue }
+            swiftDefinedProtocolNameCollector.collect(name: objcProtocolInfo.name, flags: objcProtocol.flags)
             protocolRecordByName[objcProtocolInfo.name] = ObjCProtocolRecord(
                 name: objcProtocolInfo.name,
                 objcProtocol: objcProtocol,
@@ -735,6 +740,7 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
             }
 
             relationshipTableBuilder?.recordCategory(
+                named: objcCategoryInfo.uniqueName,
                 ofClassNamed: objcCategoryInfo.className,
                 adoptedProtocolNames: objcCategoryInfo.protocols.map(\.name),
                 isSwiftStable: targetIsSwiftStable
@@ -751,6 +757,7 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
         classRecords = classRecordByName
         suppliedClassRecords = suppliedClassRecordByName
         protocolRecords = protocolRecordByName
+        swiftDefinedProtocolNames = swiftDefinedProtocolNameCollector.names
         categoryRecords = categoryRecordByName
         storedRelationshipTable = relationshipTableBuilder?.makeTable { className in
             guard let record = classRecordByName[className] else { return [] }
@@ -778,6 +785,19 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
     /// protocol in this image.
     public func protocolRecord(forName name: String) -> ObjCProtocolRecord? {
         protocolRecords[name]
+    }
+
+    /// Whether Swift source declares the protocol named `name`, as far as the
+    /// image tells; `false` for a name that is no protocol of the image.
+    ///
+    /// Told by the bit the Swift compiler sets in the protocol's record
+    /// (`ProtocolDescriptorFlags::IsSwift`), or by a runtime name Swift
+    /// mangled itself (`_TtP…_`). One kind of protocol has neither: one
+    /// renamed with `@objc(Name)` whose only record in the image was written
+    /// by clang, for Objective-C code that reaches it through a `-Swift.h`
+    /// header.
+    public func isSwiftDefinedProtocol(named name: String) -> Bool {
+        swiftDefinedProtocolNames.contains(name)
     }
 
     /// The record of the category `uniqueName`, or `nil` if absent.
@@ -912,6 +932,42 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
             nextSuperclassName = superclassRecord.suppliedClass.superClassName
         }
         return names
+    }
+
+    /// What the class named `name`, the protocol named `name` and the category
+    /// `uniqueName` declare themselves, for ``members(ofClassNamed:)`` and its
+    /// siblings: no superclass, and of the protocols only their names.
+    func ownClassInfo(forName name: String) -> ObjCClassInfo? {
+        if let record = classRecords[name] {
+            return machO.objcClassInfo(of: record.objcClass, options: .headerDump)
+        }
+        guard let suppliedClass = suppliedClassRecords[name]?.suppliedClass else { return nil }
+        return machO.objcClassInfo(
+            readOnlyDataOffset: suppliedClass.readOnlyDataOffset,
+            metaclassReadOnlyDataOffset: suppliedClass.metaclassReadOnlyDataOffset,
+            name: suppliedClass.name,
+            superClassName: suppliedClass.superClassName,
+            options: .headerDump
+        )?.info
+    }
+
+    func ownProtocolInfo(forName name: String) -> ObjCProtocolInfo? {
+        protocolRecords[name].flatMap { machO.objcProtocolInfo(of: $0.objcProtocol, options: .directProtocolNames) }
+    }
+
+    func ownCategoryInfo(forName uniqueName: String) -> ObjCCategoryInfo? {
+        guard let record = categoryRecords[uniqueName] else { return nil }
+        return if record.isAttributedToSuppliedClass, let className = record.className {
+            machO.objcCategoryInfo(of: record.objcCategory, className: className, options: .headerDump)
+        } else {
+            machO.objcCategoryInfo(of: record.objcCategory, options: .headerDump)
+        }
+    }
+
+    /// The virtual address `rawValue`, a method record's `imp` field, points
+    /// at; `nil` when it holds no usable pointer.
+    func resolvedAddress(ofImplementation rawValue: UInt64) -> UInt64? {
+        rawValue == 0 ? nil : machO.objcResolvedIMPAddress(forRawValue: rawValue)
     }
 
     /// `objcClass`'s own information followed by its superclasses', walked

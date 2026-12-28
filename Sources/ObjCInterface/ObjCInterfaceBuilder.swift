@@ -57,6 +57,11 @@ public struct ObjCInterfaceBuilder<MachO: ObjCMetadataSource> {
     /// ``ObjCDeclarationRendering/ObjCRenderingContext/marksCommentStructure``.
     public let marksCommentStructure: Bool
 
+    /// Whether every class, protocol and category this builder renders, plain
+    /// or marked, marks its members with their keys. See
+    /// ``ObjCDeclarationRendering/ObjCRenderingContext/marksMembers``.
+    public let marksMembers: Bool
+
     /// Field names collected outside the indexed image — typically from the
     /// instance variables of every image of the dyld shared cache it is in —
     /// for the struct and union definitions this builder prints whose fields
@@ -68,12 +73,14 @@ public struct ObjCInterfaceBuilder<MachO: ObjCMetadataSource> {
         indexer: ObjCInterfaceIndexer<MachO>,
         machO: MachO,
         fieldNameIndex: ObjCFieldNameIndex = ObjCFieldNameIndex(),
-        marksCommentStructure: Bool = false
+        marksCommentStructure: Bool = false,
+        marksMembers: Bool = false
     ) {
         self.indexer = indexer
         self.machO = machO
         self.fieldNameIndex = fieldNameIndex
         self.marksCommentStructure = marksCommentStructure
+        self.marksMembers = marksMembers
     }
 
     // MARK: - Rendering Context
@@ -93,7 +100,8 @@ public struct ObjCInterfaceBuilder<MachO: ObjCMetadataSource> {
             options: options,
             cTypeReplacements: cTypeReplacements,
             ivarOffsetCommentBuilder: ivarOffsetCommentBuilder,
-            marksCommentStructure: marksCommentStructure
+            marksCommentStructure: marksCommentStructure,
+            marksMembers: marksMembers
         )
     }
 
@@ -105,7 +113,8 @@ public struct ObjCInterfaceBuilder<MachO: ObjCMetadataSource> {
         options: ObjCGenerationOptions,
         cTypeReplacements: [ObjCPrimitiveTypePattern: String],
         ivarOffsetCommentBuilder: (@Sendable (Int) -> String)?,
-        marksCommentStructure: Bool = false
+        marksCommentStructure: Bool = false,
+        marksMembers: Bool = false
     ) -> ObjCRenderingContext<MachO> {
         ObjCRenderingContext(
             machO: machO,
@@ -118,7 +127,8 @@ public struct ObjCInterfaceBuilder<MachO: ObjCMetadataSource> {
                     ? !indexer.containsStruct(named: name)
                     : !indexer.containsUnion(named: name)
             },
-            marksCommentStructure: marksCommentStructure
+            marksCommentStructure: marksCommentStructure,
+            marksMembers: marksMembers
         )
     }
 
@@ -765,13 +775,10 @@ public struct ObjCInterfaceBuilder<MachO: ObjCMetadataSource> {
         intoClassMethods classMethods: inout Set<String>,
         intoMethods methods: inout Set<String>
     ) {
-        let propertyName = property.name
-
-        let getterName = property.customGetter ?? propertyName
         if property.isClassProperty {
-            classMethods.insert(getterName)
+            classMethods.insert(property.getterSelector)
         } else {
-            methods.insert(getterName)
+            methods.insert(property.getterSelector)
         }
 
         // A read-only property synthesizes no setter, so a `setFoo:` the class
@@ -781,18 +788,10 @@ public struct ObjCInterfaceBuilder<MachO: ObjCMetadataSource> {
         // attributes.)
         guard !property.attributes.contains(.readonly) else { return }
 
-        // The trailing colon is not cosmetic: these names are matched against
-        // `ObjCMethodInfo.name`, which holds the full selector. A setter takes
-        // an argument, so its selector is `setFoo:` — building `setFoo` here
-        // both failed to strip the real accessor and risked stripping an
-        // unrelated zero-argument method that happened to be named that way.
-        // `customSetter` already carries its own colon, as it comes straight
-        // from the property's `S` attribute.
-        let setterName = property.customSetter ?? "set\(propertyName.box.uppercasedFirst()):"
         if property.isClassProperty {
-            classMethods.insert(setterName)
+            classMethods.insert(property.setterSelector)
         } else {
-            methods.insert(setterName)
+            methods.insert(property.setterSelector)
         }
     }
 }

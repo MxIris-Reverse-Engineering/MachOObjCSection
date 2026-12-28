@@ -226,6 +226,7 @@ phase 名去掉了 `ObjC` 前缀（`.indexingObjCSubclasses` → `.indexingSubcl
 - **与事件流并存。** 事件还承担进度汇报，也有下游在用，保持原样；同一趟走查既发事件又填表。`ObjCRelationshipTableTests` 拿 AppKit 核对过两者逐条相同。
 - **同一个类可能在采纳者里出现两次**：类内声明一次、category 又加一次，而两条的 `isSwiftStable` 不同。category 所在镜像解析不到目标类时记 `false`，留着两条让调用方自己判断，三个字段全同的才合并。
 - **category 加的协议按类名另存一份**（`categoryAdoptedProtocolNames(ofClassNamed:)`，有哪些类见 `categoryAdopterNames`），不并进类自己的 `adoptedProtocolNames(ofClassNamed:)`：后者与 `ObjCClassRecord` 逐条相同，而且类可以是别的镜像的，本镜像没有它的 class object。链接器把同一镜像里的 category 并进类，所以在系统镜像里查到的多半是加在别的镜像的类上的。单独的文件里，别的镜像的 Swift 类以 category 绑定的符号（`_$s…CN`）出现，两个方向一样。
+- **category 按类名另列**（2026-12-29 起）：`categorizedClassNames` 是本镜像的 category 扩展了的类，`categoryNames(ofClassNamed:)` 给出某个类的 category 唯一名，都按 `__objc_catlist` 的顺序。宿主列一个镜像的类型时靠它把 category 挂到类下面；没有采纳任何协议的 category 只在这里出现，`categoryAdopterNames` 里没有。
 - **越过镜像的父类链按父类共用。** 只有父类不在本镜像的类才需要，每个这样的父类读一次链，几十个同父类的子类共用一份。
 
 ## 索引只留记录，成员打印时才解析
@@ -286,6 +287,18 @@ file 模式不受影响。要在索引时冻结这些类，就得另存它们的
 常驻量从约 364 MB 降到约 227 MB（这个数字也含同一提案在 MachOSwiftSection 一侧的收紧）。AppKit 的语料构建（整轮
 一个会话）多约 5%；经 RuntimeViewer 引擎打开一个类，p50 从约 0.45 ms 升到约 1.1 ms；不建会话、逐个打印全部 ObjC
 声明的总耗时多约 75%，每个类都重新解析整条父类链。
+
+## 成员列表与成员标记用同一套键
+
+2026-12-29 起（MachOSwiftSection 提案 `member-addresses-and-type-interface`）。`ObjCInterfaceIndexer` 的 `members(ofClassNamed:)`、`members(ofProtocolNamed:)`、`members(ofCategoryNamed:)` 列出一个声明自己的方法与属性，带实现地址；`ObjCInterfaceBuilder(marksMembers: true)` 则把头文件里每个成员的文本包进一个 `objcMember.<键>` 区域。两边的键由 `ObjCMemberIdentifierNumbering`（`Sources/ObjCDeclarationRendering/ObjCMemberIdentifier.swift`）一处算出，所以能互查。
+
+几处从代码里看不出来的选择：
+
+- **只解析声明自己。** 成员列表用 `.headerDump`（协议用 `.directProtocolNames`）解析，不展开父类与协议，比打印便宜；父类的成员不在里面。
+- **地址与接口里 IMP 注释的一样。** 都经 `resolvedAddress(ofImplementation:)` 与 `ObjCPropertyInfo` 的 accessor selector，差一处就会出现「注释里有、列表里没有」。`ObjCInterfaceMemberAddressTests` 拿 AppKit 的每个类与 category 逐条核对。
+- **同一个 selector 出现两次时，第二条的键带 ` #2`。** 链接器把 category 并进同镜像的类，两边都实现的方法在 method list 里就有两条，运行时只调其中一条，头文件两条都印。编号按元数据顺序，打印时在过滤之后算。现有的隐藏选项都按名字整组去掉，所以键不会错位；以后若加一个只去掉同名两条之一的选项，要改成过滤之前编号。
+- **区域种类叫 `objcMember(_:)`，不叫 `member(_:)`。** MachOSwiftSection 给 Swift 成员的区域用后一个名字，同时 import 两个库的宿主写 `.member(…)` 会有歧义。
+- **实例变量只有区域、没有列表项**：它没有代码。键是 `@ivar [类名 变量名]`。
 
 ## 结构体定义的字段名从哪来
 
