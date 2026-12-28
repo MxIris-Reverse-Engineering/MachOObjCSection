@@ -4,13 +4,15 @@ import MachOKit
 import ObjCDeclarationRendering
 import ObjCIndexing
 import ObjCInterface
+import ObjCMetadataSource
 import Semantic
+internal import MachOKitExtensions
 
 /// A builder made with `marksMembers`, over every class, category and
 /// protocol of AppKit read from the running system's dyld shared cache:
 /// separating the marks gives back exactly what the builder renders without
 /// them, and the regions and the indexer's member list name each other.
-@Suite("ObjC member regions", .enabled(if: FullDyldCache.host != nil, "needs the running system's dyld cache"))
+@Suite("ObjC member regions", .enabled(if: FullDyldCache.cachedHost != nil, "needs the running system's dyld cache"))
 struct ObjCMemberRegionTests {
     /// What the marked rendering of one declaration must hold against its
     /// plain one and the declaration's members; `nil` when it does.

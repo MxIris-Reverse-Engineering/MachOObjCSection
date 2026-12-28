@@ -4,17 +4,19 @@ import MachOKit
 import ObjCDeclarationRendering
 import ObjCIndexing
 import ObjCInterface
+import ObjCMetadataSource
 import Semantic
+internal import MachOKitExtensions
 
 /// The addresses the indexer gives a declaration's members are the ones its
 /// interface prints, over every class and category of AppKit read from the
 /// running system's dyld shared cache.
-@Suite("ObjC member addresses against the interface", .enabled(if: FullDyldCache.host != nil, "needs the running system's dyld cache"))
+@Suite("ObjC member addresses against the interface", .enabled(if: FullDyldCache.cachedHost != nil, "needs the running system's dyld cache"))
 struct ObjCInterfaceMemberAddressTests {
     private static let everyAddress = ObjCGenerationOptions(addMethodIMPAddressComments: true, addPropertyAccessorAddressComments: true)
 
     static let appKit = Task<(indexer: ObjCInterfaceIndexer<MachOFile>, machO: MachOFile), any Swift.Error> {
-        let machO = try #require(try FullDyldCache.host?.mainCache.machOFile(by: .name("AppKit")), "no AppKit in the dyld cache")
+        let machO = try #require(try FullDyldCache.cachedHost?.mainCache.machOFile(by: .name("AppKit")), "no AppKit in the dyld cache")
         let indexer = ObjCInterfaceIndexer(machO: machO, imagePath: machO.imagePath)
         try await indexer.prepare()
         return (indexer, machO)
