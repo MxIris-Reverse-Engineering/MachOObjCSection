@@ -2,7 +2,7 @@ import Testing
 import Foundation
 import MachO
 import MachOKit
-import MachOKitExtensions
+internal import MachOKitExtensions
 import ObjCDeclarationRendering
 import ObjectiveC
 @testable import ObjCIndexing
