@@ -9,7 +9,7 @@ import Semantic
 internal import MachOKitExtensions
 
 /// The addresses the indexer gives a declaration's members are the ones its
-/// interface prints, over every class and category of AppKit read from the
+/// interface prints, over the classes and categories of AppKit read from the
 /// running system's dyld shared cache.
 @Suite("ObjC member addresses against the interface", .enabled(if: FullDyldCache.cachedHost != nil, "needs the running system's dyld cache"))
 struct ObjCInterfaceMemberAddressTests {
@@ -20,6 +20,15 @@ struct ObjCInterfaceMemberAddressTests {
         let indexer = ObjCInterfaceIndexer(machO: machO, imagePath: machO.imagePath)
         try await indexer.prepare()
         return (indexer, machO)
+    }
+
+    /// AppKit's classes with `OBJC_SECTION_EVERY_APPKIT_CLASS` set, which take
+    /// minutes to render; otherwise every sixteenth, and `NSView`, whose
+    /// accessors have names of their own.
+    static func classNames(of indexer: ObjCInterfaceIndexer<MachOFile>) -> [String] {
+        let classNames = indexer.classNames
+        guard ProcessInfo.processInfo.environment["OBJC_SECTION_EVERY_APPKIT_CLASS"] == nil else { return classNames }
+        return classNames.enumerated().filter { $0.offset.isMultiple(of: 16) || $0.element == "NSView" }.map(\.element)
     }
 
     /// The addresses `interface` prints in comments labelled `label`, in order.
@@ -49,13 +58,13 @@ struct ObjCInterfaceMemberAddressTests {
         #expect(Set(members.map(\.identifier)).count == members.count, "\(name) repeats an identifier")
     }
 
-    @Test("every class of AppKit")
+    @Test("the classes of AppKit")
     func classes() async throws {
         let (indexer, machO) = try await Self.appKit.value
         let builder = ObjCInterfaceBuilder(indexer: indexer, machO: machO)
         let viewMembers = try #require(indexer.members(ofClassNamed: "NSView"))
         #expect(viewMembers.count > 500)
-        for className in indexer.classNames {
+        for className in Self.classNames(of: indexer) {
             try Self.expect(indexer.members(ofClassNamed: className), toHaveTheAddressesOf: builder.classInterface(named: className, options: Self.everyAddress), name: className)
         }
     }

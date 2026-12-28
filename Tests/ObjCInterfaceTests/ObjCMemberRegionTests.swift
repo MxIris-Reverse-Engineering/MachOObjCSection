@@ -9,8 +9,8 @@ import ObjCMetadataSource
 import Semantic
 internal import MachOKitExtensions
 
-/// A builder made with `marksMembers`, over every class, category and
-/// protocol of AppKit read from the running system's dyld shared cache:
+/// A builder made with `marksMembers`, over the classes, categories and
+/// protocols of AppKit read from the running system's dyld shared cache:
 /// separating the marks gives back exactly what the builder renders without
 /// them, and the regions and the indexer's member list name each other.
 @Suite("ObjC member regions", .enabled(if: FullDyldCache.cachedHost != nil, "needs the running system's dyld cache"))
@@ -68,14 +68,15 @@ struct ObjCMemberRegionTests {
 
     private static let everyAddress = ObjCGenerationOptions(addMethodIMPAddressComments: true, addPropertyAccessorAddressComments: true)
 
-    @Test("every class of AppKit")
+    @Test("the classes of AppKit")
     func classes() async throws {
         let (indexer, marking, plain) = try await Self.builders()
-        let instanceVariableNamesByClassName = Dictionary(uniqueKeysWithValues: indexer.classNames.map { name in
+        let classNames = ObjCInterfaceMemberAddressTests.classNames(of: indexer)
+        let instanceVariableNamesByClassName = Dictionary(uniqueKeysWithValues: classNames.map { name in
             (name, indexer.classInfoChain(forName: name)?.first?.ivars.map(\.name) ?? [])
         })
-        #expect(instanceVariableNamesByClassName.values.joined().count > 1000)
-        Self.expect(indexer.classNames.map { name in
+        #expect(instanceVariableNamesByClassName.values.joined().count > 100)
+        Self.expect(classNames.map { name in
             Self.violation(
                 name: name,
                 marked: marking.classInterface(named: name, options: Self.everyAddress),
