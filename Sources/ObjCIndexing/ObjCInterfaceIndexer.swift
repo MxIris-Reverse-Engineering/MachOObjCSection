@@ -961,8 +961,8 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
 
     func ownCategoryInfo(forName uniqueName: String) -> ObjCCategoryInfo? {
         guard let record = categoryRecords[uniqueName] else { return nil }
-        return if record.isAttributedToSuppliedClass {
-            machO.objcCategoryInfo(of: record.objcCategory, className: record.className, options: .headerDump)
+        return if record.isAttributedToSuppliedClass, let className = record.className {
+            machO.objcCategoryInfo(of: record.objcCategory, className: className, options: .headerDump)
         } else {
             machO.objcCategoryInfo(of: record.objcCategory, options: .headerDump)
         }
