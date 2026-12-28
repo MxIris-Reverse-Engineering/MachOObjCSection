@@ -443,14 +443,12 @@ extension ObjCPropertyInfo {
 
         context.optionalContent(.addPropertyAccessorAddressComments) {
             let imps = isClassProperty ? context.classMethodIMPs : context.methodIMPs
-            let getterName = customGetter ?? name
-            let setterName = customSetter ?? "set\(name.box.uppercasedFirst()):"
 
             Joined(separator: " ", prefix: " ") {
-                if let getterIMP = imps[getterName] {
+                if let getterIMP = imps[getterSelector] {
                     context.comment(context.machO.impAddressComment(label: "getter IMP", rawValue: getterIMP))
                 }
-                if let setterIMP = imps[setterName] {
+                if let setterIMP = imps[setterSelector] {
                     context.comment(context.machO.impAddressComment(label: "setter IMP", rawValue: setterIMP))
                 }
             }

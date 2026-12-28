@@ -25,3 +25,22 @@ public struct ObjCProtocolRecord: @unchecked Sendable {
         self.adoptedProtocolNames = adoptedProtocolNames
     }
 }
+
+extension ObjCProtocolRecord {
+    /// Whether a record says that Swift declares its protocol.
+    ///
+    /// The Swift compiler writes `ProtocolDescriptorFlags::IsSwift`, bit 0,
+    /// into `protocol_t.flags` (`emitProtocol` in swift's
+    /// `lib/IRGen/GenClass.cpp`), and clang always writes zero there. The
+    /// Objective-C runtime leaves bits 0-15 to Swift and uses bits 29-31
+    /// itself, as does the shared cache builder for the canonical copies it
+    /// makes, so only bit 0 is tested, never the whole word.
+    ///
+    /// The bit is missing from the copy clang emits for Objective-C code that
+    /// reaches a Swift protocol through a `-Swift.h` header. That copy keeps
+    /// the protocol's runtime name, so a protocol Swift named itself — the
+    /// legacy mangling `_TtP<module><name>_` — is recognized by its name.
+    static func isSwiftDefined(name: String, flags: UInt32) -> Bool {
+        flags & 1 != 0 || (name.hasPrefix("_TtP") && name.hasSuffix("_"))
+    }
+}
