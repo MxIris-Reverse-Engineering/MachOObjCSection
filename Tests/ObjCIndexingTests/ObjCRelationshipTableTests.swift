@@ -187,7 +187,7 @@ struct ObjCRelationshipTableTests {
     func referencesDifferingInSwiftStabilityAreKept() {
         var builder = ObjCRelationshipTable.Builder(imagePath: "/fixture/Image")
         builder.recordClass(named: "BridgedClass", superclassName: nil, adoptedProtocolNames: ["FixtureProtocol"], isSwiftStable: true)
-        builder.recordCategory(ofClassNamed: "BridgedClass", adoptedProtocolNames: ["FixtureProtocol"], isSwiftStable: false)
+        builder.recordCategory(named: "BridgedClass(Category1)", ofClassNamed: "BridgedClass", adoptedProtocolNames: ["FixtureProtocol"], isSwiftStable: false)
         let table = builder.makeTable { _ in [] }
         #expect(table.adopters(ofProtocolNamed: "FixtureProtocol") == [
             ClassReference(className: "BridgedClass", imagePath: "/fixture/Image", isSwiftStable: true),
@@ -201,7 +201,7 @@ struct ObjCRelationshipTableTests {
         for className in ["First", "Second", "First"] {
             builder.recordClass(named: className, superclassName: "Superclass", adoptedProtocolNames: ["FixtureProtocol"], isSwiftStable: false)
         }
-        builder.recordCategory(ofClassNamed: "Second", adoptedProtocolNames: ["FixtureProtocol"], isSwiftStable: false)
+        builder.recordCategory(named: "Second(Category2)", ofClassNamed: "Second", adoptedProtocolNames: ["FixtureProtocol"], isSwiftStable: false)
         for _ in 0 ..< 2 {
             builder.recordProtocol(named: "RefiningProtocol", adoptedProtocolNames: ["FixtureProtocol", "FixtureProtocol"])
         }
@@ -219,15 +219,34 @@ struct ObjCRelationshipTableTests {
     func categoryAdoptionsKeepTheirOrder() {
         var builder = ObjCRelationshipTable.Builder(imagePath: "/fixture/Image")
         builder.recordClass(named: "Extended", superclassName: nil, adoptedProtocolNames: ["Inline", "Shared"], isSwiftStable: false)
-        builder.recordCategory(ofClassNamed: "Extended", adoptedProtocolNames: ["Second", "Shared"], isSwiftStable: false)
-        builder.recordCategory(ofClassNamed: "Other", adoptedProtocolNames: ["Elsewhere"], isSwiftStable: false)
-        builder.recordCategory(ofClassNamed: "Extended", adoptedProtocolNames: ["First", "Second"], isSwiftStable: false)
-        builder.recordCategory(ofClassNamed: "MethodsOnly", adoptedProtocolNames: [], isSwiftStable: false)
+        builder.recordCategory(named: "Extended(Category3)", ofClassNamed: "Extended", adoptedProtocolNames: ["Second", "Shared"], isSwiftStable: false)
+        builder.recordCategory(named: "Other(Category4)", ofClassNamed: "Other", adoptedProtocolNames: ["Elsewhere"], isSwiftStable: false)
+        builder.recordCategory(named: "Extended(Category5)", ofClassNamed: "Extended", adoptedProtocolNames: ["First", "Second"], isSwiftStable: false)
+        builder.recordCategory(named: "MethodsOnly(Category6)", ofClassNamed: "MethodsOnly", adoptedProtocolNames: [], isSwiftStable: false)
         let table = builder.makeTable { _ in [] }
         #expect(table.categoryAdoptedProtocolNames(ofClassNamed: "Extended") == ["Second", "Shared", "First"])
         #expect(table.adoptedProtocolNames(ofClassNamed: "Extended") == ["Inline", "Shared"])
         #expect(table.categoryAdoptedProtocolNames(ofClassNamed: "Other") == ["Elsewhere"])
         #expect(table.categoryAdopterNames == ["Extended", "Other"])
+        #expect(table.categorizedClassNames == ["Extended", "Other", "MethodsOnly"])
+        #expect(table.categoryNames(ofClassNamed: "Extended") == ["Extended(Category3)", "Extended(Category5)"])
+        #expect(table.categoryNames(ofClassNamed: "MethodsOnly") == ["MethodsOnly(Category6)"])
+        #expect(table.categoryNames(ofClassNamed: "Uncategorized").isEmpty)
+    }
+
+    @Test("Every category of the image is filed under the class it extends")
+    func categoriesAreFiledUnderTheirClass() async throws {
+        let (machO, imagePath) = try ObjCIndexingTests.fixtureImage()
+        let indexer = ObjCInterfaceIndexer(machO: machO, imagePath: imagePath, recordsRelationships: true)
+        try await indexer.prepare()
+        let table = try #require(indexer.relationshipTable)
+        #expect(table.categoryNames(ofClassNamed: "NSURL").contains { $0.hasPrefix("NSURL(") })
+        #expect(Set(table.categorizedClassNames.flatMap(table.categoryNames(ofClassNamed:))) == Set(indexer.categoryNames))
+        for className in table.categorizedClassNames {
+            for categoryName in table.categoryNames(ofClassNamed: className) {
+                #expect(indexer.categoryRecord(forName: categoryName)?.className == className)
+            }
+        }
     }
 
     // MARK: - Supplied Classes

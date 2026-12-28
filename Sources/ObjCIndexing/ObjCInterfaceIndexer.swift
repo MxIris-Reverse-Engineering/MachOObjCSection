@@ -745,6 +745,7 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
             }
 
             relationshipTableBuilder?.recordCategory(
+                named: objcCategoryInfo.uniqueName,
                 ofClassNamed: objcCategoryInfo.className,
                 adoptedProtocolNames: objcCategoryInfo.protocols.map(\.name),
                 isSwiftStable: targetIsSwiftStable

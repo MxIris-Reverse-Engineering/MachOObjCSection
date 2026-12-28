@@ -54,6 +54,13 @@ public struct ObjCRelationshipTable: Sendable {
     /// lists the categories.
     public let categoryAdopterNames: [String]
 
+    /// The names of the classes, whichever image declares them, that a category
+    /// of this image extends, each once, in the order the image lists the
+    /// categories.
+    public let categorizedClassNames: [String]
+
+    private let categoryNamesByClassName: [String: [String]]
+
     private let classFactsByName: [String: ClassFacts]
 
     private let categoryAdoptedProtocolNamesByClassName: [String: [String]]
@@ -98,6 +105,20 @@ public struct ObjCRelationshipTable: Sendable {
     /// not declare.
     public func adoptedProtocolNames(ofClassNamed className: String) -> [String] {
         classFactsByName[className]?.adoptedProtocolNames ?? []
+    }
+
+    /// The unique names, `ClassName(CategoryName)`, of the image's categories on
+    /// the class, in `__objc_catlist` order: the names
+    /// ``ObjCInterfaceIndexer/categoryRecord(forName:)`` knows them by, so one
+    /// the class has two categories of is here once.
+    ///
+    /// The class can be any image's, and goes by the name a standalone file
+    /// binds another image's Swift class by, as in
+    /// ``categoryAdoptedProtocolNames(ofClassNamed:)``. The linker merges a
+    /// category on a class of the same image into the class, so a class of this
+    /// image rarely has one.
+    public func categoryNames(ofClassNamed className: String) -> [String] {
+        categoryNamesByClassName[className] ?? []
     }
 
     /// The names of the protocols this image's categories make the class adopt,
@@ -196,6 +217,10 @@ extension ObjCRelationshipTable {
 
         private var categoryAdoptedProtocolNamesByClassName: [String: [String]] = [:]
 
+        private var categorizedClassNames: [String] = []
+
+        private var categoryNamesByClassName: [String: [String]] = [:]
+
         private var protocolNames: [String] = []
 
         private var adoptedProtocolNamesByProtocolName: [String: [String]] = [:]
@@ -237,13 +262,20 @@ extension ObjCRelationshipTable {
             recordAdoptions(of: adoptedProtocolNames, by: reference)
         }
 
-        /// Records what a category of the image adds to the class it extends,
-        /// whichever image declares that class.
+        /// Records a category of the image, `ClassName(CategoryName)`, and what
+        /// it adds to the class it extends, whichever image declares that class.
         mutating func recordCategory(
+            named uniqueName: String,
             ofClassNamed className: String,
             adoptedProtocolNames: [String],
             isSwiftStable: Bool
         ) {
+            if categoryNamesByClassName[className] == nil {
+                categorizedClassNames.append(className)
+            }
+            if categoryNamesByClassName[className]?.contains(uniqueName) != true {
+                categoryNamesByClassName[className, default: []].append(uniqueName)
+            }
             if !adoptedProtocolNames.isEmpty, categoryAdoptedProtocolNamesByClassName[className] == nil {
                 categoryAdopterNames.append(className)
             }
@@ -301,6 +333,8 @@ extension ObjCRelationshipTable {
                 classNames: classNames,
                 protocolNames: protocolNames,
                 categoryAdopterNames: categoryAdopterNames,
+                categorizedClassNames: categorizedClassNames,
+                categoryNamesByClassName: categoryNamesByClassName,
                 classFactsByName: classFactsByName,
                 categoryAdoptedProtocolNamesByClassName: categoryAdoptedProtocolNamesByClassName,
                 adoptedProtocolNamesByProtocolName: adoptedProtocolNamesByProtocolName,
