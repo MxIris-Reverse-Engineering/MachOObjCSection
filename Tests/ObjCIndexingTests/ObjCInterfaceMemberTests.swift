@@ -2,6 +2,7 @@ import Testing
 import Foundation
 import MachO
 import MachOKit
+import MachOKitExtensions
 import ObjCDeclarationRendering
 import ObjectiveC
 @testable import ObjCIndexing
@@ -100,14 +101,17 @@ struct ObjCInterfaceMemberTests {
 
         #expect(instanceMethod.identifier == "-[ObjCInterfaceMemberFixtureClass sharedSelector]")
         #expect(classMethod.identifier == "+[ObjCInterfaceMemberFixtureClass sharedSelector]")
+        let instanceMethodAddress = try Self.unslidAddress(ofImplementationOf: "sharedSelector", in: ObjCInterfaceMemberFixtureClass.self)
         #expect(instanceMethod.implementations == [.init(
             role: .method,
             selector: "sharedSelector",
             symbolName: "-[ObjCInterfaceMemberFixtureClass sharedSelector]",
-            address: try Self.unslidAddress(ofImplementationOf: "sharedSelector", in: ObjCInterfaceMemberFixtureClass.self)
+            address: instanceMethodAddress
         )])
         let metaclass: AnyClass = try #require(object_getClass(ObjCInterfaceMemberFixtureClass.self))
-        #expect(classMethod.implementations.map(\.address) == [try Self.unslidAddress(ofImplementationOf: "sharedSelector", in: metaclass)])
+        let classMethodAddress = try Self.unslidAddress(ofImplementationOf: "sharedSelector", in: metaclass)
+        #expect(classMethod.implementations.map(\.address) == [classMethodAddress])
+        #expect(classMethodAddress != instanceMethodAddress)
     }
 
     @Test("a property has one implementation per accessor, found by the accessors' own names")
@@ -118,9 +122,10 @@ struct ObjCInterfaceMemberTests {
         #expect(renamed.identifier == "@property -[ObjCInterfaceMemberFixtureClass fixtureEnabled]")
         #expect(renamed.implementations.map(\.role) == [.getter, .setter])
         #expect(renamed.implementations.map(\.selector) == ["isFixtureEnabled", "assignFixtureEnabled:"])
-        #expect(try renamed.implementations.map(\.address) == ["isFixtureEnabled", "assignFixtureEnabled:"].map {
+        let accessorAddresses = try ["isFixtureEnabled", "assignFixtureEnabled:"].map {
             try Self.unslidAddress(ofImplementationOf: $0, in: ObjCInterfaceMemberFixtureClass.self)
-        })
+        }
+        #expect(renamed.implementations.map(\.address) == accessorAddresses)
 
         let readOnly = try Self.member("readOnlyProperty", kind: .property, in: members)
         #expect(readOnly.implementations.map(\.role) == [.getter])
@@ -154,8 +159,10 @@ struct ObjCInterfaceMemberTests {
         let members = indexer.members(ofCategoryNamed: categoryName)
         let method = try Self.member("requiredRequirement", kind: .method, in: members)
         #expect(method.implementations.map(\.symbolName) == ["-[\(categoryName) requiredRequirement]"])
-        #expect(try method.implementations.map(\.address) == [Self.unslidAddress(ofImplementationOf: "requiredRequirement", in: NSUUID.self)])
-        #expect(try Self.member("requiredProperty", kind: .property, in: members).implementations.map(\.role) == [.getter])
+        let methodAddress = try Self.unslidAddress(ofImplementationOf: "requiredRequirement", in: NSUUID.self)
+        #expect(method.implementations.map(\.address) == [methodAddress])
+        let property = try Self.member("requiredProperty", kind: .property, in: members)
+        #expect(property.implementations.map(\.role) == [.getter])
     }
 
     @Test("a name the image does not have has no members")

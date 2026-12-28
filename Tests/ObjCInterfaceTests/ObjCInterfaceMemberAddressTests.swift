@@ -44,7 +44,8 @@ struct ObjCInterfaceMemberAddressTests {
     @Test("every class of AppKit")
     func classes() async throws {
         let (indexer, builder) = try await Self.appKit.value
-        #expect(try #require(indexer.members(ofClassNamed: "NSView")).count > 500)
+        let viewMembers = try #require(indexer.members(ofClassNamed: "NSView"))
+        #expect(viewMembers.count > 500)
         for className in indexer.classNames {
             try Self.expect(indexer.members(ofClassNamed: className), toHaveTheAddressesOf: builder.classInterface(named: className, options: Self.everyAddress), name: className)
         }
@@ -63,7 +64,8 @@ struct ObjCInterfaceMemberAddressTests {
     func protocols() async throws {
         let (indexer, _) = try await Self.appKit.value
         for protocolName in indexer.protocolNames {
-            #expect(try #require(indexer.members(ofProtocolNamed: protocolName)).allSatisfy(\.implementations.isEmpty), "\(protocolName)")
+            let members = try #require(indexer.members(ofProtocolNamed: protocolName))
+            #expect(members.allSatisfy(\.implementations.isEmpty), "\(protocolName)")
         }
     }
 }
