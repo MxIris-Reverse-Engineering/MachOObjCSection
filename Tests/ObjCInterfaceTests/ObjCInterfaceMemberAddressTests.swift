@@ -13,7 +13,7 @@ import Semantic
 struct ObjCInterfaceMemberAddressTests {
     private static let everyAddress = ObjCGenerationOptions(addMethodIMPAddressComments: true, addPropertyAccessorAddressComments: true)
 
-    static let appKit = Task<(indexer: ObjCInterfaceIndexer<MachOFile>, machO: MachOFile), any Error> {
+    static let appKit = Task<(indexer: ObjCInterfaceIndexer<MachOFile>, machO: MachOFile), any Swift.Error> {
         let machO = try #require(try FullDyldCache.host?.mainCache.machOFile(by: .name("AppKit")), "no AppKit in the dyld cache")
         let indexer = ObjCInterfaceIndexer(machO: machO, imagePath: machO.imagePath)
         try await indexer.prepare()
