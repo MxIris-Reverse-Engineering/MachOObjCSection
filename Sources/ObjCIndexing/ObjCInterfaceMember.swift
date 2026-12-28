@@ -32,9 +32,9 @@ public struct ObjCInterfaceMember: Hashable, Sendable {
         public let address: UInt64
     }
 
-    /// The key an `AnnotationRegion` of the interface carries for this member
-    /// while the builder marks members. Unique within the class, protocol or
-    /// category.
+    /// The key the `AnnotationRegion` of kind `objcMember(_:)` around this
+    /// member's text carries while the interface builder marks members.
+    /// Unique within the class, protocol or category.
     public let identifier: String
 
     /// The selector, or the property's name.

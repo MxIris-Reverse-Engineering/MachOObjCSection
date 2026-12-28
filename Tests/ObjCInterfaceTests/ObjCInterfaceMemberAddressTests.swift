@@ -13,11 +13,11 @@ import Semantic
 struct ObjCInterfaceMemberAddressTests {
     private static let everyAddress = ObjCGenerationOptions(addMethodIMPAddressComments: true, addPropertyAccessorAddressComments: true)
 
-    private static let appKit = Task<(indexer: ObjCInterfaceIndexer<MachOFile>, builder: ObjCInterfaceBuilder<MachOFile>), any Error> {
+    static let appKit = Task<(indexer: ObjCInterfaceIndexer<MachOFile>, machO: MachOFile), any Error> {
         let machO = try #require(try FullDyldCache.host?.mainCache.machOFile(by: .name("AppKit")), "no AppKit in the dyld cache")
         let indexer = ObjCInterfaceIndexer(machO: machO, imagePath: machO.imagePath)
         try await indexer.prepare()
-        return (indexer, ObjCInterfaceBuilder(indexer: indexer, machO: machO))
+        return (indexer, machO)
     }
 
     /// The addresses `interface` prints in comments labelled `label`, in order.
@@ -43,7 +43,8 @@ struct ObjCInterfaceMemberAddressTests {
 
     @Test("every class of AppKit")
     func classes() async throws {
-        let (indexer, builder) = try await Self.appKit.value
+        let (indexer, machO) = try await Self.appKit.value
+        let builder = ObjCInterfaceBuilder(indexer: indexer, machO: machO)
         let viewMembers = try #require(indexer.members(ofClassNamed: "NSView"))
         #expect(viewMembers.count > 500)
         for className in indexer.classNames {
@@ -53,7 +54,8 @@ struct ObjCInterfaceMemberAddressTests {
 
     @Test("every category of AppKit")
     func categories() async throws {
-        let (indexer, builder) = try await Self.appKit.value
+        let (indexer, machO) = try await Self.appKit.value
+        let builder = ObjCInterfaceBuilder(indexer: indexer, machO: machO)
         #expect(!indexer.categoryNames.isEmpty)
         for categoryName in indexer.categoryNames {
             try Self.expect(indexer.members(ofCategoryNamed: categoryName), toHaveTheAddressesOf: builder.categoryInterface(uniqueName: categoryName, options: Self.everyAddress), name: categoryName)

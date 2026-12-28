@@ -22,6 +22,11 @@ package struct ObjCMemberIdentifierNumbering {
         numbered("@property \(isClassProperty ? "+" : "-")[\(declarationName) \(name)]")
     }
 
+    /// An instance variable has no code, so only a region carries its key.
+    package mutating func identifier(ofInstanceVariable name: String, inDeclarationNamed declarationName: String) -> String {
+        numbered("@ivar [\(declarationName) \(name)]")
+    }
+
     private mutating func numbered(_ identifier: String) -> String {
         let occurrenceCount = occurrenceCounts[identifier, default: 0] + 1
         occurrenceCounts[identifier] = occurrenceCount
