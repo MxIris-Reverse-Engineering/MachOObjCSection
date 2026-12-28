@@ -25,9 +25,9 @@ struct ObjCInterfaceMemberAddressTests {
     /// The addresses `interface` prints in comments labelled `label`, in order.
     /// A `getter IMP` is no `IMP`.
     private static func addresses(labelled label: String, in interface: SemanticString) -> [String] {
-        interface.string.split(separator: "\n").flatMap { line in
+        interface.string.split(separator: "\n").flatMap { line -> [String] in
             let pieces = line.components(separatedBy: " IMP: ")
-            return zip(pieces, pieces.dropFirst()).compactMap { textBefore, textAfter in
+            return zip(pieces, pieces.dropFirst()).compactMap { textBefore, textAfter -> String? in
                 let accessor = ["getter", "setter"].first { textBefore.hasSuffix($0) }
                 guard (accessor.map { "\($0) IMP" } ?? "IMP") == label else { return nil }
                 return String(textAfter.prefix { $0.isHexDigit || $0 == "x" })
