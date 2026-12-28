@@ -8,7 +8,9 @@
 /// a class of its own image, and both write the method. The runtime calls one
 /// of them, the metadata holds both, and the interface prints both, so the
 /// second is `-[Class selector] #2`. Number the members in the order the
-/// metadata lists them, before any is left out.
+/// metadata lists them. A rendering that leaves members out may number what is
+/// left, as long as it leaves out every member of a name or none: one that
+/// kept only the second of two would give it the first one's key.
 package struct ObjCMemberIdentifierNumbering {
     private var occurrenceCounts: [String: Int] = [:]
 

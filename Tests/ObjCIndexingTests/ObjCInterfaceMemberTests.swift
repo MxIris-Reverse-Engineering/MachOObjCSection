@@ -210,6 +210,16 @@ struct ObjCInterfaceMemberTests {
         #expect(ObjCProtocolRecord.isSwiftDefined(name: "RenamedProtocol", flags: flags) == isSwiftDefined)
     }
 
+    @Test("of a protocol's several records one written by Swift is enough, first or last", arguments: [[1, 0], [0, 1], [0, 1, 0]] as [[UInt32]])
+    func anyRecordDecides(flagsOfRecords: [UInt32]) {
+        var collector = SwiftDefinedProtocolNameCollector()
+        for flags in flagsOfRecords {
+            collector.collect(name: "SharedProtocol", flags: flags)
+            collector.collect(name: "ClangProtocol", flags: 0)
+        }
+        #expect(collector.names == ["SharedProtocol"])
+    }
+
     @Test("a name Swift mangled decides where clang wrote the record")
     func mangledNameDecides() {
         #expect(ObjCProtocolRecord.isSwiftDefined(name: "_TtP13DVTNFASupport24NFAImageDownloadObserver_", flags: 0))

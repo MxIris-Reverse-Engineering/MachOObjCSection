@@ -296,7 +296,7 @@ file 模式不受影响。要在索引时冻结这些类，就得另存它们的
 
 - **只解析声明自己。** 成员列表用 `.headerDump`（协议用 `.directProtocolNames`）解析，不展开父类与协议，比打印便宜；父类的成员不在里面。
 - **地址与接口里 IMP 注释的一样。** 都经 `resolvedAddress(ofImplementation:)` 与 `ObjCPropertyInfo` 的 accessor selector，差一处就会出现「注释里有、列表里没有」。`ObjCInterfaceMemberAddressTests` 拿 AppKit 的每个类与 category 逐条核对。
-- **同一个 selector 出现两次时，第二条的键带 ` #2`。** 链接器把 category 并进同镜像的类，两边都实现的方法在 method list 里就有两条，运行时只调其中一条，头文件两条都印。编号按元数据顺序、在过滤之前算，所以隐藏某些成员的打印选项不会让键错位。
+- **同一个 selector 出现两次时，第二条的键带 ` #2`。** 链接器把 category 并进同镜像的类，两边都实现的方法在 method list 里就有两条，运行时只调其中一条，头文件两条都印。编号按元数据顺序，打印时在过滤之后算。现有的隐藏选项都按名字整组去掉，所以键不会错位；以后若加一个只去掉同名两条之一的选项，要改成过滤之前编号。
 - **区域种类叫 `objcMember(_:)`，不叫 `member(_:)`。** MachOSwiftSection 给 Swift 成员的区域用后一个名字，同时 import 两个库的宿主写 `.member(…)` 会有歧义。
 - **实例变量只有区域、没有列表项**：它没有代码。键是 `@ivar [类名 变量名]`。
 

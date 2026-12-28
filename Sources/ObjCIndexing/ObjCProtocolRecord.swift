@@ -44,3 +44,17 @@ extension ObjCProtocolRecord {
         flags & 1 != 0 || (name.hasPrefix("_TtP") && name.hasSuffix("_"))
     }
 }
+
+/// The names Swift source declares protocols by, gathered over every record
+/// an image has rather than read off the one kept for a name: Swift and clang
+/// name their records of one protocol differently, so the linker keeps both,
+/// and either can come last.
+struct SwiftDefinedProtocolNameCollector {
+    private(set) var names: Set<String> = []
+
+    mutating func collect(name: String, flags: UInt32) {
+        if ObjCProtocolRecord.isSwiftDefined(name: name, flags: flags) {
+            names.insert(name)
+        }
+    }
+}

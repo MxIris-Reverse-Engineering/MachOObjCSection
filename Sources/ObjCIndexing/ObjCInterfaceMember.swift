@@ -46,7 +46,10 @@ public struct ObjCInterfaceMember: Hashable, Sendable {
 
     /// One for a method, one per accessor for a property. Empty for a member
     /// the declaration holds no code for: a protocol's requirement, or a
-    /// property whose accessors another declaration implements.
+    /// property whose accessors another declaration implements. In a running
+    /// process a method is without one as well when its implementation was
+    /// swapped for a function of an image loaded below this one, which no
+    /// address of this image stands for; the interface prints `<invalid 0x…>`.
     public let implementations: [Implementation]
 }
 

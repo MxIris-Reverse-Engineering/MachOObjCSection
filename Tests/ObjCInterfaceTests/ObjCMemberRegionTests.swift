@@ -21,6 +21,7 @@ struct ObjCMemberRegionTests {
         marked: SemanticString?,
         plain: SemanticString?,
         members: [ObjCInterfaceMember]?,
+        instanceVariableNames: [String] = [],
         rendersEveryMember: Bool = true
     ) -> String? {
         guard let marked, let plain, let members else { return "\(name): no rendering or no members" }
@@ -47,6 +48,9 @@ struct ObjCMemberRegionTests {
         if rendersEveryMember, let missing = members.first(where: { !seenIdentifiers.contains($0.identifier) }) {
             return "\(name): \(missing.identifier) has no region"
         }
+        if let missing = instanceVariableNames.first(where: { !seenIdentifiers.contains("@ivar [\(name) \($0)]") }) {
+            return "\(name): the instance variable \(missing) has no region"
+        }
         return nil
     }
 
@@ -66,12 +70,17 @@ struct ObjCMemberRegionTests {
     @Test("every class of AppKit")
     func classes() async throws {
         let (indexer, marking, plain) = try await Self.builders()
+        let instanceVariableNamesByClassName = Dictionary(uniqueKeysWithValues: indexer.classNames.map { name in
+            (name, indexer.classInfoChain(forName: name)?.first?.ivars.map(\.name) ?? [])
+        })
+        #expect(instanceVariableNamesByClassName.values.joined().count > 1000)
         Self.expect(indexer.classNames.map { name in
             Self.violation(
                 name: name,
                 marked: marking.classInterface(named: name, options: Self.everyAddress),
                 plain: plain.classInterface(named: name, options: Self.everyAddress),
-                members: indexer.members(ofClassNamed: name)
+                members: indexer.members(ofClassNamed: name),
+                instanceVariableNames: instanceVariableNamesByClassName[name] ?? []
             )
         })
     }

@@ -356,7 +356,7 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
         var classRecordByName: [String: ObjCClassRecord] = [:]
         var suppliedClassRecordByName: [String: ObjCSuppliedClassRecord] = [:]
         var protocolRecordByName: [String: ObjCProtocolRecord] = [:]
-        var swiftDefinedProtocolNameSet: Set<String> = []
+        var swiftDefinedProtocolNameCollector = SwiftDefinedProtocolNameCollector()
         var categoryRecordByName: [String: ObjCCategoryRecord] = [:]
         var fieldNameIndex = ObjCFieldNameIndex()
         var relationshipTableBuilder = recordsRelationships ? ObjCRelationshipTable.Builder(imagePath: imagePath) : nil
@@ -613,12 +613,7 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
 
         for objcProtocol in objcProtocols {
             guard let objcProtocolInfo = machO.objcProtocolInfo(of: objcProtocol) else { continue }
-            // Judged for every record, not only the one kept: Swift and clang
-            // name their records of one protocol differently, so the linker
-            // keeps both.
-            if ObjCProtocolRecord.isSwiftDefined(name: objcProtocolInfo.name, flags: objcProtocol.flags) {
-                swiftDefinedProtocolNameSet.insert(objcProtocolInfo.name)
-            }
+            swiftDefinedProtocolNameCollector.collect(name: objcProtocolInfo.name, flags: objcProtocol.flags)
             protocolRecordByName[objcProtocolInfo.name] = ObjCProtocolRecord(
                 name: objcProtocolInfo.name,
                 objcProtocol: objcProtocol,
@@ -762,7 +757,7 @@ public final class ObjCInterfaceIndexer<MachO: ObjCMetadataSource>: @unchecked S
         classRecords = classRecordByName
         suppliedClassRecords = suppliedClassRecordByName
         protocolRecords = protocolRecordByName
-        swiftDefinedProtocolNames = swiftDefinedProtocolNameSet
+        swiftDefinedProtocolNames = swiftDefinedProtocolNameCollector.names
         categoryRecords = categoryRecordByName
         storedRelationshipTable = relationshipTableBuilder?.makeTable { className in
             guard let record = classRecordByName[className] else { return [] }
