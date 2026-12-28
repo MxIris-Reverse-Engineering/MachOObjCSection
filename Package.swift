@@ -413,6 +413,7 @@ let package = Package(
                 "ObjCDeclarationRendering",
                 .product(name: "Semantic", package: "swift-semantic-string"),
                 .product(name: "ObjCDump", package: "swift-objc-dump"),
+                .product(name: "MachOFixtureSupport", package: "MachOKitExtensions"),
             ]
         ),
         .testTarget(

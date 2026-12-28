@@ -46,7 +46,10 @@ public struct ObjCInterfaceMember: Hashable, Sendable {
 
     /// One for a method, one per accessor for a property. Empty for a member
     /// the declaration holds no code for: a protocol's requirement, or a
-    /// property whose accessors another declaration implements. In a running
+    /// property whose accessors another declaration implements. So is a Swift
+    /// class's property whose accessors `@objc(…)` renames, since the compiler
+    /// does not write their names beside the property's; the accessors are
+    /// members of their own all the same. In a running
     /// process a method is without one as well when its implementation was
     /// swapped for a function of an image loaded below this one, which no
     /// address of this image stands for; the interface prints `<invalid 0x…>`.

@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 import MachO
+import MachOFixtureSupport
 import MachOKit
 internal import MachOKitExtensions
 import ObjCDeclarationRendering
@@ -21,7 +22,8 @@ final class ObjCInterfaceMemberFixtureClass: ObjCInterfaceMemberFixtureBase {
     @objc func sharedSelector() -> Int { 1 }
     @objc(sharedSelector) static func sharedSelectorOfTheClass() -> Int { 2 }
 
-    /// Read through a getter of its own name.
+    /// Read through a getter of its own name, which the compiler does not
+    /// write into a Swift class's metadata.
     @objc(fixtureEnabled) var isFixtureEnabled: Bool {
         @objc(isFixtureEnabled) get { storage }
         @objc(assignFixtureEnabled:) set { storage = newValue }
@@ -118,20 +120,51 @@ struct ObjCInterfaceMemberTests {
     func propertyAccessorsAreFound() async throws {
         let members = try await Self.makeIndexer().members(ofClassNamed: Self.fixtureClassName)
 
-        let renamed = try Self.member("fixtureEnabled", kind: .property, in: members)
-        #expect(renamed.identifier == "@property -[ObjCInterfaceMemberFixtureClass fixtureEnabled]")
-        #expect(renamed.implementations.map(\.role) == [.getter, .setter])
-        #expect(renamed.implementations.map(\.selector) == ["isFixtureEnabled", "assignFixtureEnabled:"])
-        let accessorAddresses = try ["isFixtureEnabled", "assignFixtureEnabled:"].map {
-            try Self.unslidAddress(ofImplementationOf: $0, in: ObjCInterfaceMemberFixtureClass.self)
-        }
-        #expect(renamed.implementations.map(\.address) == accessorAddresses)
-
         let readOnly = try Self.member("readOnlyProperty", kind: .property, in: members)
         #expect(readOnly.implementations.map(\.role) == [.getter])
 
         let classProperty = try Self.member("classProperty", kind: .property, isClassMember: true, in: members)
         #expect(classProperty.implementations.map(\.symbolName) == ["+[ObjCInterfaceMemberFixtureClass classProperty]", "+[ObjCInterfaceMemberFixtureClass setClassProperty:]"])
+    }
+
+    @Test("a property whose attributes name its getter and setter has the code of those")
+    func customAccessors() async throws {
+        let libraryURL = try FixtureCompiler.shared.dynamicLibrary(
+            named: "ObjCInterfaceMemberCustomAccessors",
+            language: .c,
+            sourceFiles: [FixtureSourceFile(name: "CustomAccessors.m", contents: """
+            #import <Foundation/Foundation.h>
+            @interface CustomAccessorsFixture : NSObject
+            @property (getter=isEnabled, setter=assignEnabled:) BOOL enabled;
+            @end
+            @implementation CustomAccessorsFixture
+            @end
+            """)],
+            arguments: ["-framework", "Foundation"]
+        )
+        let machO = try HostSlice.machOFile(at: libraryURL)
+        let indexer = ObjCInterfaceIndexer(machO: machO, imagePath: libraryURL.path)
+        try await indexer.prepare()
+
+        let property = try Self.member("enabled", kind: .property, in: indexer.members(ofClassNamed: "CustomAccessorsFixture"))
+        #expect(property.implementations.map(\.role) == [.getter, .setter])
+        #expect(property.implementations.map(\.selector) == ["isEnabled", "assignEnabled:"])
+        let symbolAddresses = ["-[CustomAccessorsFixture isEnabled]", "-[CustomAccessorsFixture assignEnabled:]"].map { symbolName in
+            machO.symbols.first { $0.name == symbolName }.map { UInt64($0.offset) }
+        }
+        #expect(property.implementations.map(\.address) == symbolAddresses)
+    }
+
+    @Test("a renamed property of a Swift class, whose metadata does not name its accessors, has no code of its own")
+    func renamedSwiftProperty() async throws {
+        let members = try await Self.makeIndexer().members(ofClassNamed: Self.fixtureClassName)
+        let renamed = try Self.member("fixtureEnabled", kind: .property, in: members)
+        #expect(renamed.identifier == "@property -[ObjCInterfaceMemberFixtureClass fixtureEnabled]")
+        #expect(renamed.implementations.isEmpty)
+        for accessorSelector in ["isFixtureEnabled", "assignFixtureEnabled:"] {
+            let address = try Self.unslidAddress(ofImplementationOf: accessorSelector, in: ObjCInterfaceMemberFixtureClass.self)
+            #expect(try Self.member(accessorSelector, kind: .method, in: members).implementations.map(\.address) == [address])
+        }
     }
 
     @Test("a class's members are its own, not its superclass's")
