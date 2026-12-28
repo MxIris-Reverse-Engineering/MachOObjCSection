@@ -67,7 +67,7 @@ struct ObjCInterfaceMemberAddressTests {
         let (indexer, _) = try await Self.appKit.value
         for protocolName in indexer.protocolNames {
             let members = try #require(indexer.members(ofProtocolNamed: protocolName))
-            #expect(members.allSatisfy(\.implementations.isEmpty), "\(protocolName)")
+            #expect(members.allSatisfy { $0.implementations.isEmpty }, "\(protocolName)")
         }
     }
 }

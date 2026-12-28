@@ -149,7 +149,7 @@ struct ObjCInterfaceMemberTests {
         let members = try #require(try await Self.makeIndexer().members(ofProtocolNamed: "ObjCInterfaceMemberFixtureProtocol"))
         #expect(Set(members.filter { $0.kind == .method }.map(\.name)).isSuperset(of: ["requiredRequirement", "optionalRequirement"]))
         #expect(members.contains { $0.kind == .property && $0.name == "requiredProperty" })
-        #expect(members.allSatisfy(\.implementations.isEmpty))
+        #expect(members.allSatisfy { $0.implementations.isEmpty })
     }
 
     @Test("a category's members carry the category's name")
