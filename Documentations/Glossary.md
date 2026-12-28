@@ -144,6 +144,13 @@ swift-semantic-string 的 `VisibilityRegion`（整个被导出过滤排除的类
 - **主要出现在**：`Sources/ObjCIndexing/ObjCRelationshipTable.swift`、`ObjCInterfaceIndexer.swift`
 - **延伸阅读**：[实现说明「关系表：点名要才建」](Internal/ObjCRenderingAndIndexingImplementation.md#关系表点名要才建)、[使用指南](Guides/ObjCSectionCommandLine.md#库调用方查子类与采纳者)
 
+### objcMember 区域（成员标记）
+
+`ObjCInterfaceBuilder(marksMembers: true)` 打印头文件时，包住一个成员（方法、属性或实例变量）全部文本的 `AnnotationRegion`，连同它上面的地址注释。种类是 `objcMember(<键>)`，键与 `ObjCInterfaceMember.identifier` 相同，宿主据此从一行文本找到成员、或从成员找到它的位置。
+
+- **主要出现在**：`Sources/ObjCDeclarationRendering/AnnotationRegion+ObjCMembers.swift`、`ObjCMemberIdentifier.swift`、`Sources/ObjCIndexing/ObjCInterfaceMember.swift`
+- **延伸阅读**：[实现说明「成员列表与成员标记用同一套键」](Internal/ObjCRenderingAndIndexingImplementation.md#成员列表与成员标记用同一套键)、[使用指南](Guides/ObjCSectionCommandLine.md#库调用方成员列表与成员在头文件里的位置)
+
 ### protocol copy（协议副本）
 
 类或 category 的属性表里，照抄所采纳协议某个属性声明的那条记录：identity 与 payload 都和协议的声明相同（协议成员

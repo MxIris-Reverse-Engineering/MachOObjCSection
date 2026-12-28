@@ -342,6 +342,7 @@ func makeIndexer() -> ObjCInterfaceIndexer<MachOImage>
 - **一张表只说自己镜像的事。** `directSubclasses(ofClassNamed:)` 的参数可以是任何镜像的类，答案只有本镜像声明的子类。跨镜像要自己逐张问；还要并上 Swift 元数据的，用 MachOSwiftSection 的 `TypeRelationships`。
 - **分类加上的采纳，`imagePath` 是分类所在的镜像。** 被扩展的类可以在别的镜像里，所以 `adopters(ofProtocolNamed:)` 给出的类不一定在 `classNames` 里。
 - **`adoptedProtocolNames(ofClassNamed:)` 不含分类加上的协议**，`adopters(ofProtocolNamed:)` 两种都有。只要本镜像的分类加上的，用 `categoryAdoptedProtocolNames(ofClassNamed:)`，参数可以是任何镜像的类，`categoryAdopterNames` 列出有哪些类；单独的文件里，别的镜像的 Swift 类以分类绑定的符号（`_$s…CN`）出现，不是 runtime 名。同一镜像里的分类多半已被链接器并进类，要到 `adoptedProtocolNames(ofClassNamed:)` 里找。
+- **`categoryNames(ofClassNamed:)` 列出本镜像加在一个类上的全部分类**，包括没有采纳协议的；`categorizedClassNames` 给出有哪些类，类名的写法与上一条相同。
 - **协议表列的是镜像带着的协议。** 编译时见过声明就会带一份，不代表协议是这个镜像定义的。
 - **越过镜像的父类链能走多远看读法。** 已加载的镜像与 dyld cache 里的镜像能读到根类；单独的文件只有紧挨着的那一层。
 
@@ -510,6 +511,32 @@ if let printed = builder.classInterface(named: "NSView", options: options) {
 - **能和标记渲染叠用。** `markedClassInterface` 这类标记渲染开着这个开关时，注释区域嵌在各自的 `VisibilityRegion`
   里；`separatingAnnotationRegions()` 与 `separatingVisibilityRegions()` 先做哪个都行，结果相同。
 - **演进头文件不标。** `ObjCEvolutionInterfaceBuilder` 合并出的头文件里的位图与说明注释不受这个开关影响。
+
+## 库调用方：成员列表与成员在头文件里的位置
+
+`prepare()` 之后，`members(ofClassNamed:)`、`members(ofProtocolNamed:)`、`members(ofCategoryNamed:)` 给出一个声明自己的方法与属性，每个带实现的符号名（`-[NSView frame]`）与地址；没有这个声明就是 `nil`。要知道成员印在头文件的哪里，建 builder 时传 `marksMembers: true`，打印结果里每个成员的文本是一个区域，`region.kind.objcMemberIdentifier` 就是成员的 `identifier`：
+
+```swift
+let builder = ObjCInterfaceBuilder(indexer: indexer, machO: machO, marksMembers: true)
+let members = indexer.members(ofClassNamed: "NSView") ?? []
+let membersByIdentifier = Dictionary(uniqueKeysWithValues: members.map { ($0.identifier, $0) })
+if let printed = builder.classInterface(named: "NSView", options: options) {
+    let (text, annotations) = printed.frozen().separatingAnnotationRegions()
+    for region in annotations.regions {
+        guard let identifier = region.kind.objcMemberIdentifier, let member = membersByIdentifier[identifier] else { continue }
+        // `member` is declared by the region.utf8Length bytes of `text` from region.utf8Offset on.
+    }
+}
+```
+
+下面几条在签名里看不出来：
+
+- **键只在一个声明里唯一。** 同一个 selector 出现两次的，第二条带 ` #2`：链接器并进类的 category 与类各有一份实现。
+- **协议的成员没有地址**，`implementations` 是空的；类的属性在别的声明里才有 accessor 时也是空的。
+- **方法与属性各列各的。** 属性的 getter 与 setter 本来就是方法，所以同一个地址会在两处出现。
+- **实例变量只有区域**，不在成员列表里，按键查不到它。
+- **地址是未滑动的虚拟地址**；dyld cache 里的镜像，共享区的起始地址已经算在内，与 IMP 注释相同。
+- **不标时输出不变**；标了要先分离区域才能显示文本，与注释标记可以同时开。
 
 ## 库调用方：把 N 个版本合并成一份带演进标注的头文件
 
