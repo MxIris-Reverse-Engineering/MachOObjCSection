@@ -30,6 +30,8 @@ public enum ObjCMemberKind: Sendable, Codable, Equatable {
 ///   properties (with the synthesized backing-ivar `V` attribute stripped —
 ///   ivar renames are the ivar axis's story), and the required/optional flag
 ///   for protocol members (so a requiredness migration reports `.modified`).
+///   Two payloads are compared through ``hasSamePayload(as:)``, never with
+///   `==`: `BOOL` is encoded differently on x86_64 and arm64.
 ///
 /// Deliberately excluded from both keys: `ObjCMethodInfo.imp` (an address,
 /// different on every build), `ObjCIvarInfo.offset` (slid by the non-fragile

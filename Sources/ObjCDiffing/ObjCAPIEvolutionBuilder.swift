@@ -238,7 +238,7 @@ public struct ObjCAPIEvolutionBuilder: Sendable {
                         compatibilityOverride: ObjCMemberRecord.compatibilityOverride(old: oldRecord, new: nil),
                         viaProtocolName: oldProtocolName
                     ))
-                case (let oldRecord?, let newRecord?) where oldRecord.payloadKey != newRecord.payloadKey:
+                case (let oldRecord?, let newRecord?) where !oldRecord.hasSamePayload(as: newRecord):
                     events.append(ObjCLineageEvent(
                         versionIndex: versionIndex,
                         status: .modified,

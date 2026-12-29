@@ -65,6 +65,18 @@ frozen（`diff(old: ObjCAPISnapshot, new:)`，纯值）。
 **不要**用逗号 split 原始串（类型段 `T@"NSDictionary<NSString *,NSNumber *>"`
 里有引号内逗号）。
 
+### 比较 payload 时 `c` 与 `B` 视为相同
+
+`BOOL` 在 x86_64 的 macOS 与 Mac Catalyst 上是 `signed char`，编码为 `c`；在 arm64 上是 C 的 `bool`，编码为 `B`。
+一条轴接起只有 Intel 版本的旧系统（10.15 及更早）与 arm64e 的归档 cache（11.0 起）时，凡是提到 `BOOL` 的成员都会
+被报成 modified：UIKitCore 从 10.15.7 到 11.0.1 报 21,683 条，改正后剩 258 条。
+
+所以两份 payload 一律经 `ObjCMemberRecord.hasSamePayload(as:)` 比较，不直接用 `==`。它只在类型编码的位置放过这两个
+字母，类名、结构体名、字段名、属性的 getter / setter 名里的照常比较。
+
+- **放在比较里，不放进键里**：键是持久化格式，改了就要升 `currentFormatVersion`，旧 baseline 全部作废。
+- **代价**：成员的类型在 `BOOL` 与 `char` 之间互换时不会上报。
+
 ### 协议成员的 optionality 走 payload 不走 identity
 
 required ↔ optional 迁移在同一 selector 上发生，identity 折入 optionality 会把它
@@ -252,7 +264,8 @@ Warnings 段列出被丢弃的。
   形状（presence 位图 / 缺口语义 / N == 2 一致性 / 标签解析）、两个 reporter 的
   整段文本断言；image 组的合并与搬家规则（`ObjCAPIImageGroupEvolutionTests`），
   单 image 演进的 JSON 与报告在加入 image 组前后不变（`SingleImageEvolutionOutputTests`），以及
-  一个容器里重复成员的取舍与告警（`DuplicateMemberSelectionTests`，用例按 AppKit 的真实情形构造）。
+  一个容器里重复成员的取舍与告警（`DuplicateMemberSelectionTests`，用例按 AppKit 的真实情形构造），
+  两种架构的 `BOOL` 编码互比（`BoolEncodingComparisonTests`）。
   全程无 Mach-O、无 runtime。
 - `Tests/ObjCInterfaceTests/ObjCAPISnapshotBuilderTests.swift` —— 进程内
   Foundation 镜像的冒烟：module 组装（own-declaration only）、快照确定性、
