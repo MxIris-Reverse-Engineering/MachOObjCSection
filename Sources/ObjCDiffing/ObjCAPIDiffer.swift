@@ -258,7 +258,7 @@ public struct ObjCAPIDiffer: Sendable {
                 viaProtocolName: newSelection.keptProtocolNameByKey[addedRecord.identityKey]
             )
         })
-        for (oldRecord, newRecord) in matched.common where oldRecord.payloadKey != newRecord.payloadKey {
+        for (oldRecord, newRecord) in matched.common where !oldRecord.hasSamePayload(as: newRecord) {
             changes.append(ObjCMemberChange(
                 key: newRecord.identityKey,
                 kind: newRecord.kind,
